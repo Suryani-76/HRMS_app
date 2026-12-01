@@ -1,4 +1,4 @@
-import { Menu, Sun, Moon, LogOut, User, Settings, Building2, Laptop } from 'lucide-react'
+import { Menu, LogOut, User, Settings, Building2, Laptop } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { useTheme } from '@/components/providers/theme-provider'
 import { useAuth } from '@/features/auth/auth-context'
 import { initials } from '@/lib/utils'
 import { NotificationCenter } from './notification-center'
@@ -28,7 +27,6 @@ interface TopbarProps {
 }
 
 export function Topbar({ onMenuClick }: TopbarProps) {
-  const { theme, setTheme } = useTheme()
   const { user, employee, logout } = useAuth()
   const { pathname } = useLocation()
   const isDashboard = pathname === '/' || pathname === ''
@@ -119,14 +117,6 @@ export function Topbar({ onMenuClick }: TopbarProps) {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-          </Button>
           <NotificationCenter />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

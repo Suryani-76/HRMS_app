@@ -478,9 +478,9 @@ export default function BankDetailsPage() {
     try {
       const fullName = `${currentSelectedEmp.first_name || ''} ${currentSelectedEmp.last_name || ''}`.trim()
       const isSelf = isViewingSelf
-      const statusToSet: 'verified' | 'pending' = isSelf
+      const statusToSet: 'verified' | 'pending' = !isSelf && isHrOrAdmin && autoVerifyForPayroll
         ? 'verified'
-        : (isHrOrAdmin && autoVerifyForPayroll ? 'verified' : 'pending')
+        : 'pending'
       const verifier = userEmail || 'HR Administrator'
 
       await submitEmployeeBankDetail({
@@ -509,9 +509,11 @@ export default function BankDetailsPage() {
       isFormDirtyRef.current = false
       lastLoadedEmpIdRef.current = currentSelectedEmp.id
       toast.success(
-        isSelf
-          ? 'HR Bank details saved and verified for direct deposit payroll!'
-          : `Bank details for ${fullName} recorded and ${statusToSet === 'verified' ? 'verified' : 'submitted'} successfully!`
+        statusToSet === 'verified'
+          ? `Bank details for ${fullName} recorded and verified successfully!`
+          : isSelf
+          ? 'Bank details submitted for HR approval!'
+          : `Bank details for ${fullName} submitted for HR verification!`
       )
     } catch (err: any) {
       toast.error('Failed to submit bank details: ' + (err?.message || 'Unexpected error'))

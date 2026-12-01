@@ -622,6 +622,21 @@ export async function applyLeave(input: {
     throw new Error('A valid employee profile is required to apply for leave. Please sign in with an employee account.')
   }
 
+  // Prevent duplicate or overlapping leave applications (pending or approved)
+  const { data: existingLeaves } = await supabase
+    .from('leave_requests')
+    .select('id, start_date, end_date, status')
+    .eq('employee_id', validEmpId)
+    .in('status', ['pending', 'approved'])
+    .lte('start_date', input.end_date)
+    .gte('end_date', input.start_date)
+
+  if (existingLeaves && existingLeaves.length > 0) {
+    throw new Error(
+      `A ${existingLeaves[0].status} leave request already exists for ${existingLeaves[0].start_date} to ${existingLeaves[0].end_date}. Duplicate leave applications are not allowed.`
+    )
+  }
+
   const isRoleAdmin = input.isAdmin || input.status === 'approved'
   const finalStatus = isRoleAdmin ? 'approved' : (input.status || 'pending')
 

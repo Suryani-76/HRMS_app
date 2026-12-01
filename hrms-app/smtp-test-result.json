@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-11-19T11:47:38.742Z",
+  "testedAt": "2026-12-01T14:02:30.850Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,12 +7,12 @@
     "passConfigured": true
   },
   "steps": [
-    "[+107ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.1 #2 Thu, 19 Nov 2026 17:17:40 +0530 ",
+    "[+97ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Tue, 01 Dec 2026 19:32:33 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
-    "S: 250-kindle.herosite.pro Hello localhost [183.83.230.30]",
+    "S: 250-kindle.herosite.pro Hello localhost [183.83.224.90]",
     "S: 250-SIZE 52428800",
     "S: 250-LIMITS MAILMAX=1000 RCPTMAX=50000",
     "S: 250-8BITMIME",
@@ -28,144 +28,144 @@
     "S: 235 Authentication succeeded",
     "C: AUTH OK (235 Authentication succeeded)",
     "C: QUIT",
-    "S: 221 kindle.herosite.pro closing connection"
+    "S: 221 kindle.herosite.pro closing connection",
+    "ERROR: read ECONNRESET"
   ],
   "connected": true,
   "authenticated": true,
   "success": true,
-  "error": null,
+  "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 107,
-  "totalTimeMs": 241,
+  "connectionTimeMs": 97,
+  "totalTimeMs": 230,
   "recentAuditLogs": [
     {
-      "id": "0fd5043e-e6f5-452a-b166-2bd470fc2f8e",
+      "id": "5ebcc449-a5ab-4503-9d44-05be1eafbbd7",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "nanda@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
+        "refId": "CAND-LLAXXK",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:40:08.452Z",
-        "subject": "OKLUT - Official Offer Letter Released for SAP VIM Consultant"
+        "sent_at": "2026-12-01T12:55:19.259Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (full stack developer(test purpose))"
       },
-      "created_at": "2026-11-19T11:40:10.582482+00:00"
+      "created_at": "2026-12-01T12:55:19.335485+00:00"
     },
     {
-      "id": "962cf0a3-82f1-4007-8c3c-7cbc44ba8089",
+      "id": "74e9bfb6-0ad9-477b-b269-263b65f5acca",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
+        "refId": "CAND-6LBYQQ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:39:25.948Z",
-        "subject": "OKLUT Recruitment - Documents Approved for SAP VIM Consultant"
+        "sent_at": "2026-12-01T12:45:42.102Z",
+        "subject": "🏆 Stage Cleared: You passed HR (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
       },
-      "created_at": "2026-11-19T11:39:28.095008+00:00"
+      "created_at": "2026-12-01T12:45:44.363101+00:00"
     },
     {
-      "id": "480f8ffb-34ea-4a07-86d1-35ee759358c3",
+      "id": "cd180ec1-48da-4df9-9fc5-16c7077a56bc",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:39:25.931Z",
-        "subject": "OKLUT Recruitment - Documents Approved for SAP VIM Consultant"
+        "sent_at": "2026-12-01T12:45:39.958Z",
+        "subject": "🏆 Stage Cleared: You passed HR (Selected Position) — OKLUT"
       },
-      "created_at": "2026-11-19T11:39:28.067167+00:00"
+      "created_at": "2026-12-01T12:45:42.209582+00:00"
     },
     {
-      "id": "1bbd84c2-a1f8-418d-bfcc-f531f697dbf2",
+      "id": "88c41e29-c22f-4fd8-ac37-f440fb163747",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
+        "refId": "CAND-6LBYQQ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:39:25.293Z",
-        "subject": "OKLUT Recruitment - Documents Approved for SAP VIM Consultant"
+        "sent_at": "2026-12-01T12:45:25.868Z",
+        "subject": "OKLUT Interview Scheduled - HR (SAP Ariba SLP Techno-Functional Consultant)"
       },
-      "created_at": "2026-11-19T11:39:27.414202+00:00"
+      "created_at": "2026-12-01T12:45:28.125807+00:00"
     },
     {
-      "id": "758fea71-bea0-4705-8d2d-eb02a117d99d",
+      "id": "3e246b71-2d22-496e-a006-4ae7a0804b13",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
+        "refId": "CAND-6LBYQQ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:37:21.785Z",
-        "subject": "OKLUT Recruitment - Document Verification for SAP VIM Consultant"
+        "sent_at": "2026-12-01T12:44:55.249Z",
+        "subject": "🏆 Stage Cleared: You passed Technical (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
       },
-      "created_at": "2026-11-19T11:37:23.904823+00:00"
+      "created_at": "2026-12-01T12:44:57.525072+00:00"
     },
     {
-      "id": "dc102a2f-25b1-48c1-9a72-6d1144fa435f",
+      "id": "ef30e8a6-f8f7-4152-b99d-1cb7f4e40bb9",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:37:20.570Z",
-        "subject": "OKLUT Recruitment - Document Verification for Selected Position"
+        "sent_at": "2026-12-01T12:44:53.773Z",
+        "subject": "🏆 Stage Cleared: You passed Technical (Selected Position) — OKLUT"
       },
-      "created_at": "2026-11-19T11:37:22.703364+00:00"
+      "created_at": "2026-12-01T12:44:56.047118+00:00"
     },
     {
-      "id": "84502d33-f20f-45d7-a082-1d3bb23ab5db",
+      "id": "759a10d7-4d43-437c-beb7-6414037eece4",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
+        "refId": "CAND-6LBYQQ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:37:07.039Z",
-        "subject": "🏆 Stage Cleared: You passed Face-to-Face Interview (SAP VIM Consultant) — OKLUT"
+        "sent_at": "2026-12-01T12:44:40.522Z",
+        "subject": "🏆 Stage Cleared: You passed Screening (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
       },
-      "created_at": "2026-11-19T11:37:09.167792+00:00"
+      "created_at": "2026-12-01T12:44:42.771714+00:00"
     },
     {
-      "id": "006bb931-3b8e-47ed-993c-4474bd4f0611",
+      "id": "181431d8-c4a7-461c-aeae-988ac8478762",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:37:05.916Z",
-        "subject": "🏆 Stage Cleared: You passed Face-to-Face Interview (Selected Position) — OKLUT"
+        "sent_at": "2026-12-01T12:44:39.144Z",
+        "subject": "🏆 Stage Cleared: You passed Screening (Selected Position) — OKLUT"
       },
-      "created_at": "2026-11-19T11:37:08.037557+00:00"
+      "created_at": "2026-12-01T12:44:41.417567+00:00"
     },
     {
-      "id": "f39747f1-43a0-4523-9e86-471bcc729da1",
+      "id": "7312fe60-884a-4010-ae9e-5fb5aed79cb8",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
+        "refId": "CAND-6LBYQQ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:36:48.352Z",
-        "subject": "OKLUT Interview Scheduled - Face-to-Face Interview (SAP VIM Consultant)"
+        "sent_at": "2026-12-01T12:43:41.662Z",
+        "subject": "OKLUT Interview Scheduled - Technical (SAP Ariba SLP Techno-Functional Consultant)"
       },
-      "created_at": "2026-11-19T11:36:50.489361+00:00"
+      "created_at": "2026-12-01T12:43:43.930482+00:00"
     },
     {
-      "id": "1714b574-d863-496b-803a-4824c29ab089",
+      "id": "65f28b27-5e0f-4e63-8afb-a7899b78ccaf",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-KXGSF6",
+        "refId": "CAND-6LBYQQ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-11-19T11:36:15.976Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (SAP VIM Consultant)"
+        "sent_at": "2026-12-01T12:42:36.677Z",
+        "subject": "OKLUT Interview Scheduled - Screening (SAP Ariba SLP Techno-Functional Consultant)"
       },
-      "created_at": "2026-11-19T11:36:18.132132+00:00"
+      "created_at": "2026-12-01T12:42:38.971378+00:00"
     }
   ]
 }

@@ -167,11 +167,16 @@ export async function checkIn(
   const hour = new Date().getHours()
   const status = hour >= 10 ? 'late' : 'present'
 
-  const verificationMethod = biometric?.method || (biometric?.token ? 'FACE_ID' : 'MANUAL')
+  const isFallbackPin = biometric?.method === 'SECURE_FALLBACK_PIN' || Boolean(biometric?.token?.startsWith('FALLBACK'))
+  const verificationMethod = isFallbackPin
+    ? 'SECURE_FALLBACK_PIN'
+    : (biometric?.method || (biometric?.token ? 'FACE_ID' : 'MANUAL'))
   const verificationStatus = 'VERIFIED'
 
   const biometricTag = biometric?.token
-    ? `[Face ID In: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
+    ? isFallbackPin
+      ? `[Fallback PIN In | Ref: ${biometric.token}]`
+      : `[Face ID In: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
     : null
   const gpsTag = location ? formatGpsNotesTag(location) : null
   const notesTag = [biometricTag, gpsTag].filter(Boolean).join(' ') || null
@@ -420,8 +425,11 @@ export async function checkOut(
   )
   const overtime = Math.max(0, Number((totalWorked - 9).toFixed(2)))
 
+  const isOutFallbackPin = biometric?.method === 'SECURE_FALLBACK_PIN' || Boolean(biometric?.token?.startsWith('FALLBACK'))
   const outBiometricTag = biometric?.token
-    ? `[Face ID Out: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
+    ? isOutFallbackPin
+      ? `[Fallback PIN Out | Ref: ${biometric.token}]`
+      : `[Face ID Out: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
     : null
   const outGpsTag = location
     ? formatGpsNotesTag(location).replace('[GPS:', '[GPS Out:')

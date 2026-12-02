@@ -1,1 +1,2 @@
-^C
+src/pages/bank-details-page.tsx(195,10): error TS6133: 'viewModalOpen' is declared but its value is never read.
+src/pages/bank-details-page.tsx(196,10): error TS6133: 'viewingBankDetail' is declared but its value is never read.

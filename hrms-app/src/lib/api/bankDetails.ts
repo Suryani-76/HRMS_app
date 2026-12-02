@@ -245,12 +245,26 @@ export async function fetchAllEmployeeBankDetails(): Promise<EmployeeBankDetail[
       .order('submitted_at', { ascending: false })
 
     if (!error && data && data.length > 0) {
+      const localList = getLocalBankDetails()
+      const merged = (data as EmployeeBankDetail[]).map((remote) => {
+        const localMatch = localList.find(
+          (l) =>
+            l.id === remote.id ||
+            (remote.employee_id && l.employee_id === remote.employee_id) ||
+            (remote.employee_code && l.employee_code?.toLowerCase() === remote.employee_code.toLowerCase())
+        )
+        return {
+          ...remote,
+          document_proof_data: remote.document_proof_data || localMatch?.document_proof_data,
+          document_proof_type: remote.document_proof_type || localMatch?.document_proof_type,
+        }
+      })
       try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data))
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged))
       } catch (storageErr) {
         console.warn('LocalStorage cache notice:', storageErr)
       }
-      return data as EmployeeBankDetail[]
+      return merged
     }
   } catch (err) {
     console.warn('Supabase bank details notice, utilizing local repository:', err)
@@ -362,7 +376,11 @@ export async function submitEmployeeBankDetail(
 
   // Try saving to Supabase if table is present
   try {
-    await supabase.from('employee_bank_details').upsert(resultRecord)
+    const { error: upsertErr } = await supabase.from('employee_bank_details').upsert(resultRecord)
+    if (upsertErr && (upsertErr.code === '42703' || upsertErr.message?.includes('document_proof_data') || upsertErr.message?.includes('document_proof_type'))) {
+      const { document_proof_data: _d, document_proof_type: _t, ...dbSafeRecord } = resultRecord
+      await supabase.from('employee_bank_details').upsert(dbSafeRecord)
+    }
   } catch (err) {
     console.warn('Bank detail Supabase notice:', err)
   }
@@ -541,5 +559,49 @@ export function detectBankFromIFSC(ifsc: string): string | null {
   if (!ifsc || ifsc.length < 4) return null
   const prefix = ifsc.slice(0, 4).toUpperCase()
   return IFSC_BANK_PREFIX_MAP[prefix] || null
+}
+
+/**
+ * Get expected 4-letter IFSC prefix for a selected bank name
+ */
+export function getExpectedIfscPrefixForBank(bankName: string): string | null {
+  const clean = (bankName || '').trim().toLowerCase()
+  if (!clean) return null
+  for (const [prefix, name] of Object.entries(IFSC_BANK_PREFIX_MAP)) {
+    if (name.toLowerCase() === clean) return prefix
+  }
+  return null
+}
+
+/**
+ * Check whether the first 4 letters of an IFSC code match the selected bank name
+ */
+export function checkIfscBankMatch(ifsc: string, selectedBankName: string): {
+  checked: boolean
+  isMatch: boolean
+  enteredPrefix: string
+  expectedPrefix: string | null
+  detectedBank: string | null
+} {
+  const cleanIfsc = (ifsc || '').trim().toUpperCase()
+  const enteredPrefix = cleanIfsc.slice(0, 4)
+  const expectedPrefix = getExpectedIfscPrefixForBank(selectedBankName)
+  const detectedBank = detectBankFromIFSC(cleanIfsc)
+
+  if (enteredPrefix.length < 4) {
+    return { checked: false, isMatch: true, enteredPrefix, expectedPrefix, detectedBank }
+  }
+
+  if (expectedPrefix) {
+    return {
+      checked: true,
+      isMatch: enteredPrefix === expectedPrefix,
+      enteredPrefix,
+      expectedPrefix,
+      detectedBank,
+    }
+  }
+
+  return { checked: true, isMatch: true, enteredPrefix, expectedPrefix: null, detectedBank }
 }
 

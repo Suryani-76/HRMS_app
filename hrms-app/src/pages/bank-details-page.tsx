@@ -41,6 +41,7 @@ import {
   isValidPAN,
   isValidUPI,
   detectBankFromIFSC,
+  checkIfscBankMatch,
 } from '@/lib/api/bankDetails'
 
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -172,6 +173,8 @@ export default function BankDetailsPage() {
   const [upiId, setUpiId] = useState('')
   const [panNumber, setPanNumber] = useState('')
   const [documentProofName, setDocumentProofName] = useState('')
+  const [documentProofData, setDocumentProofData] = useState('')
+  const [documentProofType, setDocumentProofType] = useState('')
   const [isDeclared, setIsDeclared] = useState(false)
   const [isAccountMasked, setIsAccountMasked] = useState(false)
   const [submittingForm, setSubmittingForm] = useState(false)
@@ -189,7 +192,9 @@ export default function BankDetailsPage() {
   const [targetBankDetail, setTargetBankDetail] = useState<EmployeeBankDetail | null>(null)
   const [rejectionReason, setRejectionReason] = useState('')
   const [docPreviewModalOpen, setDocPreviewModalOpen] = useState(false)
-  const [previewDocData, setPreviewDocData] = useState<{ name: string; empName: string } | null>(null)
+  const [previewDocData, setPreviewDocData] = useState<{ name: string; empName: string; data?: string; type?: string } | null>(null)
+  const [viewModalOpen, setViewModalOpen] = useState(false)
+  const [viewingBankDetail, setViewingBankDetail] = useState<EmployeeBankDetail | null>(null)
   const [copiedAcc, setCopiedAcc] = useState<string | null>(null)
 
   // Load all employees from Supabase
@@ -298,6 +303,8 @@ export default function BankDetailsPage() {
       setUpiId(existing.upi_id || '')
       setPanNumber(existing.pan_number || '')
       setDocumentProofName(existing.document_proof_name || '')
+      setDocumentProofData(existing.document_proof_data || '')
+      setDocumentProofType(existing.document_proof_type || '')
       setIsDeclared(true)
     } else {
       // Clear form with defaults for employee
@@ -313,6 +320,8 @@ export default function BankDetailsPage() {
       setUpiId('')
       setPanNumber('')
       setDocumentProofName('')
+      setDocumentProofData('')
+      setDocumentProofType('')
       setIsDeclared(false)
     }
 
@@ -377,14 +386,19 @@ export default function BankDetailsPage() {
     const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11)
     setIfscCode(clean)
     isFormDirtyRef.current = true
-
-    // Auto-detect bank from the 4-letter prefix
-    const detected = detectBankFromIFSC(clean)
-    if (detected && detected !== bankName) {
-      setBankName(detected)
-      setCustomBankName('')
-    }
   }
+
+  const effectiveBankForMatch = bankName === 'Other' ? customBankName.trim() : bankName
+  const ifscBankMatch = useMemo(
+    () => checkIfscBankMatch(ifscCode, effectiveBankForMatch),
+    [ifscCode, effectiveBankForMatch]
+  )
+
+  const modalEffectiveBankForMatch = modalBankName === 'Other' ? modalCustomBank.trim() : modalBankName
+  const modalIfscBankMatch = useMemo(
+    () => checkIfscBankMatch(modalIfsc, modalEffectiveBankForMatch),
+    [modalIfsc, modalEffectiveBankForMatch]
+  )
 
   const handleBranchNameChange = (val: string) => {
     // Letters, digits, spaces, and standard address punctuation. Max 80 chars.
@@ -439,6 +453,13 @@ export default function BankDetailsPage() {
     }
 
     const cleanIfsc = ifscCode.trim().toUpperCase()
+    const bankIfscCheck = checkIfscBankMatch(cleanIfsc, effectiveBank)
+    if (bankIfscCheck.checked && !bankIfscCheck.isMatch) {
+      toast.error(
+        `IFSC code prefix "${bankIfscCheck.enteredPrefix}" does not match ${effectiveBank}. Expected "${bankIfscCheck.expectedPrefix}...".`
+      )
+      return
+    }
     if (cleanIfsc.length !== 11) {
       toast.error(`IFSC code must be exactly 11 characters (currently ${cleanIfsc.length}).`)
       return
@@ -501,6 +522,8 @@ export default function BankDetailsPage() {
         upi_id: upiId.trim() || undefined,
         pan_number: panNumber.trim().toUpperCase() || undefined,
         document_proof_name: documentProofName || 'bank_passbook_cheque.pdf',
+        document_proof_type: documentProofType || undefined,
+        document_proof_data: documentProofData || undefined,
         status: statusToSet,
         verified_by: statusToSet === 'verified' ? verifier : undefined,
       })
@@ -679,6 +702,13 @@ export default function BankDetailsPage() {
     }
 
     const cleanIfsc = modalIfsc.trim().toUpperCase()
+    const modalBankIfscCheck = checkIfscBankMatch(cleanIfsc, effectiveBank)
+    if (modalBankIfscCheck.checked && !modalBankIfscCheck.isMatch) {
+      toast.error(
+        `IFSC code prefix "${modalBankIfscCheck.enteredPrefix}" does not match ${effectiveBank}. Expected "${modalBankIfscCheck.expectedPrefix}...".`
+      )
+      return
+    }
     if (cleanIfsc.length !== 11) {
       toast.error(`IFSC code must be exactly 11 characters (currently ${cleanIfsc.length}).`)
       return
@@ -1437,7 +1467,9 @@ export default function BankDetailsPage() {
                       value={ifscCode}
                       onChange={(e) => handleIfscChange(e.target.value)}
                       className={`text-xs font-mono uppercase tracking-wider bg-white border-slate-200 focus-visible:ring-2 focus-visible:ring-indigo-500 shadow-sm ${
-                        isValidIFSC(ifscCode)
+                        ifscBankMatch.checked && !ifscBankMatch.isMatch
+                          ? 'border-rose-500 ring-rose-500'
+                          : isValidIFSC(ifscCode)
                           ? 'border-emerald-500 ring-emerald-500'
                           : ifscCode.length >= 11
                           ? 'border-rose-400 ring-rose-400'
@@ -1447,6 +1479,10 @@ export default function BankDetailsPage() {
                     <div className="min-h-[18px]">
                       {ifscCode.length === 0 ? (
                         <p className="text-[11px] text-muted-foreground">Standard 11-character Indian IFSC code (e.g. HDFC0001234, SBIN0004521).</p>
+                      ) : ifscBankMatch.checked && !ifscBankMatch.isMatch ? (
+                        <p className="text-[11px] text-rose-600 font-semibold flex items-center gap-1">
+                          <AlertTriangle className="h-3 w-3 shrink-0" /> IFSC prefix "{ifscBankMatch.enteredPrefix}" does not match {effectiveBankForMatch} (Expected "{ifscBankMatch.expectedPrefix}..."{ifscBankMatch.detectedBank ? ` — "${ifscBankMatch.enteredPrefix}" is ${ifscBankMatch.detectedBank}` : ''}).
+                        </p>
                       ) : ifscCode.length >= 5 && ifscCode[4] !== '0' ? (
                         <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3 shrink-0" /> 5th character must be zero ('0'), not '{ifscCode[4]}'.
@@ -1458,6 +1494,10 @@ export default function BankDetailsPage() {
                       ) : ifscCode.length === 11 ? (
                         <p className="text-[11px] text-rose-500 font-medium flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3 shrink-0" /> Invalid IFSC structure (Expected: 4 letters + 0 + 6 alphanumeric characters).
+                        </p>
+                      ) : ifscBankMatch.checked && ifscBankMatch.isMatch && ifscBankMatch.expectedPrefix ? (
+                        <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
+                          <CheckCircle2 className="h-3 w-3 shrink-0" /> IFSC code "{ifscBankMatch.enteredPrefix}" matches {effectiveBankForMatch} ({11 - ifscCode.length} more characters needed).
                         </p>
                       ) : (
                         <p className="text-[11px] text-slate-500 font-medium">
@@ -1643,6 +1683,14 @@ export default function BankDetailsPage() {
                                 return
                               }
                               setDocumentProofName(file.name)
+                              setDocumentProofType(file.type || '')
+                              const reader = new FileReader()
+                              reader.onload = () => {
+                                if (typeof reader.result === 'string') {
+                                  setDocumentProofData(reader.result)
+                                }
+                              }
+                              reader.readAsDataURL(file)
                               isFormDirtyRef.current = true
                               toast.success(`Attached "${file.name}" (${(file.size / 1024).toFixed(0)} KB) successfully!`)
                             }
@@ -1658,6 +1706,8 @@ export default function BankDetailsPage() {
                             type="button"
                             onClick={() => {
                               setDocumentProofName('')
+                              setDocumentProofData('')
+                              setDocumentProofType('')
                               isFormDirtyRef.current = true
                             }}
                             className="text-emerald-700 hover:text-rose-600 font-bold ml-1 text-xs"
@@ -1979,6 +2029,8 @@ export default function BankDetailsPage() {
                                   setPreviewDocData({
                                     name: rec.document_proof_name || 'Cancelled_Cheque_Leaf.pdf',
                                     empName: rec.employee_name,
+                                    data: rec.document_proof_data,
+                                    type: rec.document_proof_type,
                                   })
                                   setDocPreviewModalOpen(true)
                                 }}
@@ -2013,6 +2065,18 @@ export default function BankDetailsPage() {
                             {/* Action Buttons */}
                             <td className="py-3.5 px-4 text-right">
                               <div className="flex items-center justify-end gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setViewingBankDetail(rec)
+                                    setViewModalOpen(true)
+                                  }}
+                                  className="h-7 px-2 border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px]"
+                                  title="View all bank details & document proof"
+                                >
+                                  <Eye className="h-3 w-3 mr-1" /> View
+                                </Button>
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -2116,7 +2180,7 @@ export default function BankDetailsPage() {
 
       {/* Document Proof Preview Dialog */}
       <Dialog open={docPreviewModalOpen} onOpenChange={setDocPreviewModalOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <FileText className="h-5 w-5 text-indigo-600" /> Banking Verification Document Proof
@@ -2126,30 +2190,200 @@ export default function BankDetailsPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="p-6 rounded-xl border bg-slate-50 text-center space-y-4 my-2">
-            <div className="h-16 w-16 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto shadow-inner">
-              <Landmark className="h-8 w-8" />
-            </div>
-            <div>
-              <h4 className="font-semibold text-sm text-slate-900">{previewDocData?.name}</h4>
-              <p className="text-xs text-muted-foreground mt-0.5">Verified Bank Cancelled Cheque Leaf / Passbook Front Page</p>
-            </div>
-            <div className="p-3 rounded-lg bg-white border text-left text-xs space-y-1 text-slate-700 max-w-sm mx-auto shadow-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Document Type:</span>
-                <span className="font-medium">Direct Deposit Proof</span>
+          <div className="p-4 rounded-xl border bg-slate-50 text-center space-y-4 my-2">
+            {previewDocData?.data && (previewDocData.data.startsWith('data:image/') || /\.(png|jpe?g|webp|gif)$/i.test(previewDocData.name)) ? (
+              <div className="space-y-3">
+                <img
+                  src={previewDocData.data}
+                  alt={previewDocData.name}
+                  className="max-h-[420px] w-auto mx-auto rounded-lg border bg-white object-contain shadow-sm"
+                />
+                <p className="text-xs font-medium text-slate-700">{previewDocData.name}</p>
               </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Status:</span>
-                <span className="font-semibold text-emerald-600">Original KYC Document</span>
+            ) : previewDocData?.data && (previewDocData.data.startsWith('data:application/pdf') || /\.pdf$/i.test(previewDocData.name)) ? (
+              <div className="space-y-3">
+                <iframe
+                  src={previewDocData.data}
+                  title={previewDocData.name}
+                  className="w-full h-[420px] rounded-lg border bg-white"
+                />
+                <p className="text-xs font-medium text-slate-700">{previewDocData.name}</p>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="h-16 w-16 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto shadow-inner">
+                  <Landmark className="h-8 w-8" />
+                </div>
+                <div>
+                  <h4 className="font-semibold text-sm text-slate-900">{previewDocData?.name}</h4>
+                  <p className="text-xs text-muted-foreground mt-0.5">Verified Bank Cancelled Cheque Leaf / Passbook Front Page</p>
+                </div>
+                <div className="p-3 rounded-lg bg-white border text-left text-xs space-y-1 text-slate-700 max-w-sm mx-auto shadow-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Document Type:</span>
+                    <span className="font-medium">Direct Deposit Proof</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Status:</span>
+                    <span className="font-semibold text-emerald-600">Original KYC Document</span>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2">
+            {previewDocData?.data && (
+              <a
+                href={previewDocData.data}
+                download={previewDocData.name}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <Download className="h-3.5 w-3.5" /> Download
+              </a>
+            )}
             <Button size="sm" onClick={() => setDocPreviewModalOpen(false)} className="text-xs bg-indigo-600 text-white">
               Close Preview
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* View All Bank Details & Approval Dialog */}
+      <Dialog open={viewModalOpen} onOpenChange={setViewModalOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Eye className="h-5 w-5 text-indigo-600" /> Employee Bank Details Review
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Review all submitted bank account details and uploaded proof before approving.
+            </DialogDescription>
+          </DialogHeader>
+
+          {viewingBankDetail && (
+            <div className="space-y-4 py-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 border">
+                <div>
+                  <div className="font-semibold text-sm text-slate-900">{viewingBankDetail.employee_name}</div>
+                  <div className="text-muted-foreground">
+                    {viewingBankDetail.employee_code} · {viewingBankDetail.employee_email}
+                    {viewingBankDetail.department ? ` · ${viewingBankDetail.department}` : ''}
+                  </div>
+                </div>
+                {viewingBankDetail.status === 'verified' ? (
+                  <Badge className="bg-emerald-600 text-white">Verified</Badge>
+                ) : viewingBankDetail.status === 'rejected' ? (
+                  <Badge className="bg-rose-600 text-white">Rejected</Badge>
+                ) : (
+                  <Badge className="bg-amber-500 text-white">Pending Review</Badge>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg border bg-white">
+                <div>
+                  <span className="text-muted-foreground block">Account Holder Name</span>
+                  <span className="font-semibold text-slate-900">{viewingBankDetail.account_holder_name}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Bank Name</span>
+                  <span className="font-semibold text-slate-900">{viewingBankDetail.bank_name}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Account Number</span>
+                  <span className="font-mono font-semibold text-slate-900">{viewingBankDetail.account_number}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">IFSC Code</span>
+                  <span className="font-mono font-semibold text-slate-900">{viewingBankDetail.ifsc_code}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Branch Name</span>
+                  <span className="font-medium text-slate-900">{viewingBankDetail.branch_name || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Account Type</span>
+                  <span className="font-medium text-slate-900">{viewingBankDetail.account_type}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">UPI ID</span>
+                  <span className="font-medium text-slate-900">{viewingBankDetail.upi_id || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">PAN Number</span>
+                  <span className="font-mono font-medium text-slate-900">{viewingBankDetail.pan_number || '—'}</span>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg border bg-slate-50 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                    <FileText className="h-4 w-4 text-indigo-600" />
+                    Uploaded Document Proof: {viewingBankDetail.document_proof_name || 'Not attached'}
+                  </span>
+                  {viewingBankDetail.document_proof_data && (
+                    <a
+                      href={viewingBankDetail.document_proof_data}
+                      download={viewingBankDetail.document_proof_name || 'bank_proof'}
+                      className="inline-flex items-center gap-1 text-indigo-600 hover:underline font-medium"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download
+                    </a>
+                  )}
+                </div>
+                {viewingBankDetail.document_proof_data ? (
+                  viewingBankDetail.document_proof_data.startsWith('data:image/') || /\.(png|jpe?g|webp|gif)$/i.test(viewingBankDetail.document_proof_name || '') ? (
+                    <img
+                      src={viewingBankDetail.document_proof_data}
+                      alt={viewingBankDetail.document_proof_name || 'Bank Proof'}
+                      className="max-h-[320px] w-auto mx-auto rounded-lg border bg-white object-contain shadow-sm"
+                    />
+                  ) : (
+                    <iframe
+                      src={viewingBankDetail.document_proof_data}
+                      title={viewingBankDetail.document_proof_name || 'Bank Proof'}
+                      className="w-full h-[320px] rounded-lg border bg-white"
+                    />
+                  )
+                ) : (
+                  <p className="text-muted-foreground text-center py-4">
+                    No image file data available for this record.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button size="sm" variant="outline" onClick={() => setViewModalOpen(false)} className="text-xs">
+              Close
+            </Button>
+            {viewingBankDetail && viewingBankDetail.status !== 'rejected' && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const rec = viewingBankDetail
+                  setViewModalOpen(false)
+                  handleOpenReject(rec)
+                }}
+                className="text-xs border-rose-300 text-rose-700 hover:bg-rose-50"
+              >
+                <XCircle className="h-3.5 w-3.5 mr-1" /> Reject
+              </Button>
+            )}
+            {viewingBankDetail && viewingBankDetail.status !== 'verified' && (
+              <Button
+                size="sm"
+                onClick={async () => {
+                  await handleApprove(viewingBankDetail)
+                  setViewModalOpen(false)
+                }}
+                className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Approve
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2330,14 +2564,16 @@ export default function BankDetailsPage() {
                   onChange={(e) => {
                     const clean = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11)
                     setModalIfsc(clean)
-                    const detected = detectBankFromIFSC(clean)
-                    if (detected && detected !== modalBankName) {
-                      setModalBankName(detected)
-                      setModalCustomBank('')
-                    }
                   }}
-                  className="text-xs font-mono uppercase bg-white"
+                  className={`text-xs font-mono uppercase bg-white ${
+                    modalIfscBankMatch.checked && !modalIfscBankMatch.isMatch ? 'border-rose-500' : ''
+                  }`}
                 />
+                {modalIfscBankMatch.checked && !modalIfscBankMatch.isMatch && (
+                  <p className="text-[10px] text-rose-600 font-medium">
+                    IFSC prefix "{modalIfscBankMatch.enteredPrefix}" does not match {modalEffectiveBankForMatch} (Expected "{modalIfscBankMatch.expectedPrefix}...").
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">

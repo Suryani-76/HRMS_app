@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { 
   Briefcase, MapPin, Building, ArrowRight, UploadCloud,
-  Zap, CalendarClock, CheckCircle2, ChevronDown, ChevronUp
+  Zap, CalendarClock, CheckCircle2, ChevronDown, ChevronUp, AlertCircle
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,8 @@ import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Logo } from '@/components/ui/logo'
 import { sendCandidateApplicationEmail, getEffectivePortalUrl } from '@/lib/api/email'
+import { sanitizePersonNameInput, validatePersonName, validateEmailAddress } from '@/lib/addressValidation'
+import { cn } from '@/lib/utils'
 
 export default function CareersPage() {
   const [jobs, setJobs] = useState<JobOpening[]>([])
@@ -24,6 +26,8 @@ export default function CareersPage() {
   // Form State
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const [phone, setPhone] = useState('')
   const [dob, setDob] = useState('')
   const [resumeUrl, setResumeUrl] = useState('')
@@ -56,21 +60,47 @@ export default function CareersPage() {
     loadJobs()
   }, [])
 
+  const handleNameChange = (rawValue: string) => {
+    const hasDisallowed = /[^A-Za-z\s]/.test(rawValue)
+    const sanitized = sanitizePersonNameInput(rawValue)
+    setName(sanitized)
+    setNameError(
+      hasDisallowed
+        ? 'Full Name accepts alphabets only (numbers and special characters are not allowed).'
+        : null
+    )
+  }
+
+  const handleEmailChange = (rawValue: string) => {
+    setEmail(rawValue)
+    if (emailError) {
+      setEmailError(validateEmailAddress(rawValue))
+    }
+  }
+
+  const closeApplyDialog = () => {
+    setSelectedJob(null)
+    setNameError(null)
+    setEmailError(null)
+  }
+
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedJob) return
 
-    const trimmedName = name.trim()
+    const trimmedName = name.trim().replace(/\s+/g, ' ')
     const trimmedEmail = email.trim()
-    const nameRegex = /^[A-Za-z][A-Za-z\s.'-]*$/
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+    const nextNameErr = validatePersonName(trimmedName, 'Full Name')
+    const nextEmailErr = validateEmailAddress(trimmedEmail)
+    setNameError(nextNameErr)
+    setEmailError(nextEmailErr)
 
-    if (!trimmedName || !nameRegex.test(trimmedName)) {
-      toast.error('Full Name may only contain letters, spaces, dots, hyphens, or apostrophes (no numbers or special characters).')
+    if (nextNameErr) {
+      toast.error(nextNameErr)
       return
     }
-    if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
-      toast.error('Please enter a valid Email Address.')
+    if (nextEmailErr) {
+      toast.error(nextEmailErr)
       return
     }
     if (!dob) {
@@ -100,8 +130,8 @@ export default function CareersPage() {
 
     const fullCandidate = {
       job_opening_id: selectedJob.id,
-      name: name.trim(),
-      email: email.trim(),
+      name: trimmedName,
+      email: trimmedEmail,
       phone: phone || null,
       date_of_birth: dob,
       dob: dob,
@@ -118,8 +148,8 @@ export default function CareersPage() {
 
     const baseCandidate = {
       job_opening_id: selectedJob.id,
-      name: name.trim(),
-      email: email.trim(),
+      name: trimmedName,
+      email: trimmedEmail,
       phone: phone || null,
       date_of_birth: dob,
       dob: dob,
@@ -160,13 +190,13 @@ export default function CareersPage() {
     try {
       const raw = localStorage.getItem('hrms_local_candidates')
       const curr = raw ? JSON.parse(raw) : []
-      localStorage.setItem('hrms_local_candidates', JSON.stringify([newCandidateItem, ...curr.filter((c: any) => c.email !== email)]))
+      localStorage.setItem('hrms_local_candidates', JSON.stringify([newCandidateItem, ...curr.filter((c: any) => c.email !== trimmedEmail)]))
     } catch {}
 
     // Dispatch confirmation email to candidate with Reference ID and Date of Birth password
     await sendCandidateApplicationEmail({
-      candidateName: name.trim(),
-      candidateEmail: email.trim(),
+      candidateName: trimmedName,
+      candidateEmail: trimmedEmail,
       jobTitle: selectedJob.title,
       referenceId: refId,
       dateOfBirth: dob,
@@ -174,15 +204,15 @@ export default function CareersPage() {
     })
 
     setSubmittedSuccess({
-      name: name.trim(),
-      email: email.trim(),
+      name: trimmedName,
+      email: trimmedEmail,
       jobTitle: selectedJob.title,
       refId,
       dob,
     })
 
-    toast.success(`Application submitted! 🎉 Confirmation email sent to ${email}.`, { duration: 8000 })
-    setSelectedJob(null)
+    toast.success(`Application submitted! 🎉 Confirmation email sent to ${trimmedEmail}.`, { duration: 8000 })
+    closeApplyDialog()
     setName('')
     setEmail('')
     setPhone('')
@@ -196,8 +226,8 @@ export default function CareersPage() {
       {/* Navigation */}
       <nav className="sticky top-0 z-50 w-full border-b border-border bg-background/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
-          <Link to="/careers" className="inline-flex items-center rounded-lg bg-white/95 dark:bg-white px-2.5 py-1 shadow-xs shrink-0">
-            <Logo size="sm" />
+          <Link to="/careers" className="inline-flex items-center rounded-lg bg-white/95 dark:bg-white px-2.5 py-0.5 shadow-xs shrink-0">
+            <Logo size="md" trimmed />
           </Link>
           <div className="flex items-center gap-4 shrink-0">
             <a href="#jobs" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors hidden sm:inline-flex items-center">View Openings</a>
@@ -380,7 +410,7 @@ export default function CareersPage() {
       {/* Footer */}
       <footer className="bg-white border-t py-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-4 text-slate-500 text-sm">
-          <Logo size="sm" className="opacity-70 grayscale hover:grayscale-0 hover:opacity-100 transition-all" showText={false} />
+          <Logo size="sm" trimmed className="opacity-70 grayscale hover:grayscale-0 hover:opacity-100 transition-all" showText={false} />
           <p>© {new Date().getFullYear()} OKLUT Inc. All rights reserved.</p>
           <div className="flex gap-6 font-medium">
             <a href="#" className="hover:text-indigo-600 transition-colors">Privacy Policy</a>
@@ -390,7 +420,7 @@ export default function CareersPage() {
       </footer>
 
       {/* Application Dialog */}
-      <Dialog open={!!selectedJob} onOpenChange={(o) => !o && setSelectedJob(null)}>
+      <Dialog open={!!selectedJob} onOpenChange={(o) => !o && closeApplyDialog()}>
         <DialogContent className="max-w-2xl p-0 overflow-hidden border-0 shadow-2xl rounded-3xl max-h-[92vh] flex flex-col">
           <div className="bg-indigo-600 px-8 py-8 text-white relative overflow-hidden flex-shrink-0">
             <div className="absolute top-0 right-0 -mt-10 -mr-10 h-40 w-40 bg-white opacity-10 rounded-full blur-3xl"></div>
@@ -398,15 +428,52 @@ export default function CareersPage() {
             <p className="text-indigo-100 text-sm">Take the next step in your career with us.</p>
           </div>
           
-          <form onSubmit={handleApply} className="p-8 space-y-6 bg-card text-foreground overflow-y-auto flex-1">
+          <form onSubmit={handleApply} noValidate className="p-8 space-y-6 bg-card text-foreground overflow-y-auto flex-1">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-3">
-                <Label className="text-foreground font-medium">Full Name <span className="text-rose-500">*</span></Label>
-                <Input required value={name} onChange={e => setName(e.target.value)} className="h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600" placeholder="Jane Doe" />
+              <div className="space-y-2">
+                <Label htmlFor="career_full_name" className="text-foreground font-medium">Full Name <span className="text-rose-500">*</span></Label>
+                <Input
+                  id="career_full_name"
+                  required
+                  value={name}
+                  onChange={e => handleNameChange(e.target.value)}
+                  onBlur={() => setNameError(validatePersonName(name, 'Full Name'))}
+                  pattern="[A-Za-z]+(\s+[A-Za-z]+)*"
+                  title="Enter alphabets only (no numbers or special characters)"
+                  className={cn(
+                    'h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600',
+                    nameError && '!border-red-500 !ring-red-500 !ring-1 !focus-visible:ring-red-500 bg-red-50/20'
+                  )}
+                  placeholder="Jane Doe"
+                />
+                {nameError && (
+                  <p className="text-xs text-red-600 font-semibold flex items-center gap-1">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                    <span>{nameError}</span>
+                  </p>
+                )}
               </div>
-              <div className="space-y-3">
-                <Label className="text-foreground font-medium">Email Address <span className="text-rose-500">*</span></Label>
-                <Input type="email" required value={email} onChange={e => setEmail(e.target.value)} className="h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600" placeholder="jane@example.com" />
+              <div className="space-y-2">
+                <Label htmlFor="career_email" className="text-foreground font-medium">Email Address <span className="text-rose-500">*</span></Label>
+                <Input
+                  id="career_email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={e => handleEmailChange(e.target.value)}
+                  onBlur={() => setEmailError(validateEmailAddress(email))}
+                  className={cn(
+                    'h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600',
+                    emailError && '!border-red-500 !ring-red-500 !ring-1 !focus-visible:ring-red-500 bg-red-50/20'
+                  )}
+                  placeholder="jane@example.com"
+                />
+                {emailError && (
+                  <p className="text-xs text-red-600 font-semibold flex items-center gap-1">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                    <span>{emailError}</span>
+                  </p>
+                )}
               </div>
             </div>
             
@@ -471,7 +538,7 @@ export default function CareersPage() {
             </div>
             
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
-              <Button type="button" variant="ghost" onClick={() => setSelectedJob(null)} className="h-12 px-6 rounded-xl hover:bg-muted">
+              <Button type="button" variant="ghost" onClick={closeApplyDialog} className="h-12 px-6 rounded-xl hover:bg-muted">
                 Cancel
               </Button>
               <Button type="submit" disabled={isSubmitting} className="h-12 px-8 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-200 transition-all">

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { validatePersonName } from '@/lib/addressValidation'
 import type { Employee } from '@/lib/database.types'
 
 // =============================================================================
@@ -139,10 +140,15 @@ export async function fetchEmployee(id: string): Promise<Employee> {
 // auto-generates it as OKL-[DEPT]-[YYYY]-[NNN].
 // =============================================================================
 export async function createEmployee(input: EmployeeInput): Promise<Employee> {
+  const firstNameErr = validatePersonName(input.first_name, 'First name')
+  if (firstNameErr) throw new Error(firstNameErr)
+  const lastNameErr = validatePersonName(input.last_name, 'Last name')
+  if (lastNameErr) throw new Error(lastNameErr)
+
   const payload: Record<string, unknown> = {
     // Core identity
-    first_name:       input.first_name.trim(),
-    last_name:        input.last_name.trim(),
+    first_name:       input.first_name.trim().replace(/\s+/g, ' '),
+    last_name:        input.last_name.trim().replace(/\s+/g, ' '),
     email:            input.email.trim().toLowerCase(),
     phone:            input.phone.trim(),
 
@@ -370,6 +376,17 @@ export async function createEmployee(input: EmployeeInput): Promise<Employee> {
 // =============================================================================
 export async function updateEmployee(id: string, patch: Partial<EmployeeInput>): Promise<Employee> {
   const { password, ...dbPatch } = patch
+
+  if (dbPatch.first_name !== undefined) {
+    const firstNameErr = validatePersonName(dbPatch.first_name, 'First name')
+    if (firstNameErr) throw new Error(firstNameErr)
+    dbPatch.first_name = dbPatch.first_name.trim().replace(/\s+/g, ' ')
+  }
+  if (dbPatch.last_name !== undefined) {
+    const lastNameErr = validatePersonName(dbPatch.last_name, 'Last name')
+    if (lastNameErr) throw new Error(lastNameErr)
+    dbPatch.last_name = dbPatch.last_name.trim().replace(/\s+/g, ' ')
+  }
 
   if (dbPatch.employee_code !== undefined) {
     const trimmed = dbPatch.employee_code?.trim()

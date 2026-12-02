@@ -9,6 +9,8 @@ import { buildPayrollTemplateSheetData, parsePayrollExcel } from '@/lib/payroll-
 import { buildExportSheetData } from '@/lib/export'
 import writeXlsxFile from 'write-excel-file/universal'
 import readXlsxFile from 'read-excel-file/universal'
+import { sanitizePersonNameInput, validatePersonName, validateEmailAddress } from '@/lib/addressValidation'
+import { createEmployee, updateEmployee } from '@/lib/api/employees'
 import { supabase } from '@/lib/supabase'
 
 describe('HR Bug Fixes Regression Suite', () => {
@@ -380,6 +382,46 @@ describe('HR Bug Fixes Regression Suite', () => {
       expect(sheets[0].sheet).toBe('Data')
       expect(sheets[0].data[0]).toEqual(['Name', 'Salary'])
       expect(sheets[0].data[1]).toEqual(['Alice', 72000])
+    })
+  })
+
+  describe('Employee Names — Alphabets Only Enforcement', () => {
+    it('strips numbers and special characters when sanitizing first and last name input', () => {
+      expect(sanitizePersonNameInput('366513246463')).toBe('')
+      expect(sanitizePersonNameInput('Jane123')).toBe('Jane')
+      expect(sanitizePersonNameInput('John@123! Doe_9')).toBe('John Doe')
+      expect(sanitizePersonNameInput('ch Harika')).toBe('ch Harika')
+    })
+
+    it('validates that employee names accept only alphabets and reject digits or symbols', () => {
+      expect(validatePersonName('Jane', 'First name')).toBeNull()
+      expect(validatePersonName('ch Harika', 'First name')).toBeNull()
+      expect(validatePersonName('36651324', 'First name')).toMatch(/alphabets/i)
+      expect(validatePersonName('Jane123', 'First name')).toMatch(/alphabets/i)
+      expect(validatePersonName('Jane-Doe', 'Last name')).toMatch(/alphabets/i)
+      expect(validatePersonName('   ', 'Last name')).toMatch(/required/i)
+    })
+
+    it('rejects numeric first_name or last_name at the employee API layer', async () => {
+      await expect(
+        createEmployee({
+          first_name: '366513246463',
+          last_name: 'Doe',
+          email: 'test@oklut.com',
+          phone: '9876543210',
+          joining_date: '2026-12-02',
+        })
+      ).rejects.toThrow(/alphabets/i)
+
+      await expect(
+        updateEmployee('emp-1', { last_name: '51563453' })
+      ).rejects.toThrow(/alphabets/i)
+    })
+
+    it('validates candidate email addresses properly', () => {
+      expect(validateEmailAddress('jane.doe@oklut.com')).toBeNull()
+      expect(validateEmailAddress('547sferghjyhnggbh')).toMatch(/valid Email Address/i)
+      expect(validateEmailAddress('')).toMatch(/required/i)
     })
   })
 })

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Loader2, User, PhoneCall, Home, MapPin, Briefcase, DollarSign, CheckSquare, Square, AlertCircle } from 'lucide-react'
-import { validateCity, validateState, validateCountry, validatePostalCode } from '@/lib/addressValidation'
+import {
+  validateCity,
+  validateState,
+  validateCountry,
+  validatePostalCode,
+  sanitizePersonNameInput,
+  validatePersonName,
+} from '@/lib/addressValidation'
 import { cn } from '@/lib/utils'
 import {
   Dialog,
@@ -96,6 +103,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
   useEffect(() => {
     if (open) {
       setError(null)
+      setFieldErrors({})
       if (employee) {
         const curAddr = employee.current_address || employee.address || ''
         const curCity = employee.current_city || employee.city || ''
@@ -160,8 +168,10 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
       } else if (initialValues) {
         setSameAsCurrent(false)
         const nameParts = (initialValues.name || '').trim().split(/\s+/)
-        const fName = initialValues.first_name || nameParts[0] || ''
-        const lName = initialValues.last_name || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : '')
+        const fName = sanitizePersonNameInput(initialValues.first_name || nameParts[0] || '').trim()
+        const lName = sanitizePersonNameInput(
+          initialValues.last_name || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : '')
+        ).trim()
 
         // Auto-match designation or department if available
         let matchedDesigId = initialValues.designation_id || ''
@@ -249,11 +259,30 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
   }, [open, employee, initialValues, designations])
 
   const validateField = (key: string, value: string): string | null => {
+    if (key === 'first_name') return validatePersonName(value, 'First name')
+    if (key === 'last_name') return validatePersonName(value, 'Last name')
     if (key === 'current_city' || key === 'permanent_city') return validateCity(value)
     if (key === 'current_state' || key === 'permanent_state') return validateState(value)
     if (key === 'current_country' || key === 'permanent_country') return validateCountry(value)
     if (key === 'current_postal_code' || key === 'permanent_postal_code') return validatePostalCode(value)
     return null
+  }
+
+  const handleNameChange = (key: 'first_name' | 'last_name', rawValue: string) => {
+    const label = key === 'first_name' ? 'First name' : 'Last name'
+    const hasDisallowed = /[^A-Za-z\s]/.test(rawValue)
+    const sanitized = sanitizePersonNameInput(rawValue)
+
+    setForm((f) => ({ ...f, [key]: sanitized }))
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      if (hasDisallowed) {
+        next[key] = `${label} accepts alphabets only (numbers and special characters are not allowed).`
+      } else {
+        delete next[key]
+      }
+      return next
+    })
   }
 
   const set = <K extends keyof typeof form>(key: K, value: string) => {
@@ -344,13 +373,28 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
     // Mandatory field validation
     if (!form.first_name.trim() || !form.last_name.trim() || !form.joining_date) {
       const msg = 'First name, last name and joining date are required.'
+      const fnErr = validatePersonName(form.first_name, 'First name')
+      const lnErr = validatePersonName(form.last_name, 'Last name')
+      if (fnErr || lnErr) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          ...(fnErr ? { first_name: fnErr } : {}),
+          ...(lnErr ? { last_name: lnErr } : {}),
+        }))
+      }
       setError(msg)
       toast.error(msg)
       return
     }
-    const nameRegex = /^[A-Za-z][A-Za-z\s.'-]*$/
-    if (!nameRegex.test(form.first_name.trim()) || !nameRegex.test(form.last_name.trim())) {
-      const msg = 'First name and last name must contain only letters (no numbers or special characters).'
+    const firstNameErr = validatePersonName(form.first_name, 'First name')
+    const lastNameErr = validatePersonName(form.last_name, 'Last name')
+    if (firstNameErr || lastNameErr) {
+      const msg = firstNameErr || lastNameErr || 'First name and last name must contain only alphabets.'
+      setFieldErrors((prev) => ({
+        ...prev,
+        ...(firstNameErr ? { first_name: firstNameErr } : {}),
+        ...(lastNameErr ? { last_name: lastNameErr } : {}),
+      }))
       setError(msg)
       toast.error(msg)
       return
@@ -554,12 +598,44 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
                 </p>
               </div>
               <div className="space-y-2">
-                <Label>First name *</Label>
-                <Input value={form.first_name} onChange={(e) => set('first_name', e.target.value)} placeholder="Jane" required />
+                <Label htmlFor="first_name_input">First name *</Label>
+                <Input
+                  id="first_name_input"
+                  value={form.first_name}
+                  onChange={(e) => handleNameChange('first_name', e.target.value)}
+                  onBlur={(e) => handleBlur('first_name', e.target.value)}
+                  pattern="[A-Za-z]+(\s+[A-Za-z]+)*"
+                  title="Enter alphabets only (no numbers or special characters)"
+                  className={cn(fieldErrors.first_name ? '!border-red-500 !ring-red-500 !ring-1 !focus-visible:ring-red-500 bg-red-50/20' : '')}
+                  placeholder="Jane"
+                  required
+                />
+                {fieldErrors.first_name && (
+                  <p className="text-xs text-red-600 font-semibold mt-1 flex items-center gap-1 animate-in fade-in">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                    <span>{fieldErrors.first_name}</span>
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
-                <Label>Last name *</Label>
-                <Input value={form.last_name} onChange={(e) => set('last_name', e.target.value)} placeholder="Doe" required />
+                <Label htmlFor="last_name_input">Last name *</Label>
+                <Input
+                  id="last_name_input"
+                  value={form.last_name}
+                  onChange={(e) => handleNameChange('last_name', e.target.value)}
+                  onBlur={(e) => handleBlur('last_name', e.target.value)}
+                  pattern="[A-Za-z]+(\s+[A-Za-z]+)*"
+                  title="Enter alphabets only (no numbers or special characters)"
+                  className={cn(fieldErrors.last_name ? '!border-red-500 !ring-red-500 !ring-1 !focus-visible:ring-red-500 bg-red-50/20' : '')}
+                  placeholder="Doe"
+                  required
+                />
+                {fieldErrors.last_name && (
+                  <p className="text-xs text-red-600 font-semibold mt-1 flex items-center gap-1 animate-in fade-in">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                    <span>{fieldErrors.last_name}</span>
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>Email address <span className="text-destructive">*</span></Label>

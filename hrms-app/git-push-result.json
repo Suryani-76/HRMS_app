@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-02T06:45:01.066Z",
+  "timestamp": "2026-12-02T12:21:33.903Z",
   "repoDir": "B:\\NyGenx_oklut\\HRMS_app-main",
   "steps": [
     {
@@ -7,10 +7,28 @@
       "output": "Typecheck passed"
     },
     {
+      "step": "git status",
+      "output": " M hrms-app/git-push-result.json\n M hrms-app/smtp-test-result.json\n"
+    },
+    {
+      "step": "git add -A",
+      "output": ""
+    },
+    {
+      "step": "git commit",
+      "output": "[gokul-hr 08c0f8a] feat: optimize SMTP queue resilience, priority candidate alerts, and recruitment email pipeline\n 2 files changed, 8 insertions(+), 8 deletions(-)\n"
+    },
+    {
+      "step": "git push origin main",
+      "error": "Command failed: git push origin main\nTo https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n",
+      "stdout": "",
+      "stderr": "To https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n"
+    },
+    {
       "step": "stderr",
-      "output": "fatal: not a git repository (or any of the parent directories): .git\n"
+      "output": "To https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n"
     }
   ],
   "success": false,
-  "error": "Command failed: git status --short\nfatal: not a git repository (or any of the parent directories): .git\n"
+  "error": "Command failed: git push origin main\nTo https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n"
 }

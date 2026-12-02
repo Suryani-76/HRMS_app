@@ -3,11 +3,12 @@
  * Tests employee list from user perspective using mocked hooks.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 import EmployeesPage from '@/pages/employees-page'
+import { EmployeeFormDialog } from '@/components/employees/employee-form-dialog'
 import * as AuthContext from '@/features/auth/auth-context'
 import * as UseQueries from '@/hooks/use-queries'
 
@@ -165,5 +166,46 @@ describe('EmployeesPage — search field', () => {
     mockHooks()
     renderEmployeesPage()
     expect(screen.getByPlaceholderText(/Search by name, email or employee code/i)).toBeInTheDocument()
+  })
+})
+
+describe('EmployeeFormDialog — alphabets-only name inputs', () => {
+  it('blocks numbers from entering First name and Last name fields and shows inline feedback', () => {
+    mockUseAuth()
+    mockHooks()
+    vi.spyOn(UseQueries, 'useDesignations').mockReturnValue({ data: [] } as any)
+    vi.spyOn(UseQueries, 'useCreateEmployee').mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as any)
+    vi.spyOn(UseQueries, 'useUpdateEmployee').mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as any)
+
+    const qc = new QueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <EmployeeFormDialog open={true} onOpenChange={vi.fn()} />
+      </QueryClientProvider>
+    )
+
+    const firstNameInput = screen.getByLabelText(/First name/i) as HTMLInputElement
+    const lastNameInput = screen.getByLabelText(/Last name/i) as HTMLInputElement
+
+    fireEvent.change(firstNameInput, { target: { value: '366513246463' } })
+    expect(firstNameInput.value).toBe('')
+    expect(screen.getByText(/First name accepts alphabets only/i)).toBeInTheDocument()
+
+    fireEvent.change(firstNameInput, { target: { value: 'Jane123' } })
+    expect(firstNameInput.value).toBe('Jane')
+    expect(screen.getByText(/First name accepts alphabets only/i)).toBeInTheDocument()
+
+    fireEvent.change(firstNameInput, { target: { value: 'Jane S' } })
+    expect(firstNameInput.value).toBe('Jane S')
+    expect(screen.queryByText(/First name accepts alphabets only/i)).not.toBeInTheDocument()
+
+    fireEvent.change(lastNameInput, { target: { value: '5156345364' } })
+    expect(lastNameInput.value).toBe('')
+    expect(screen.getByText(/Last name accepts alphabets only/i)).toBeInTheDocument()
+
+    fireEvent.change(lastNameInput, { target: { value: 'Doe' } })
+    fireEvent.blur(lastNameInput)
+    expect(lastNameInput.value).toBe('Doe')
+    expect(screen.queryByText(/Last name accepts alphabets only/i)).not.toBeInTheDocument()
   })
 })

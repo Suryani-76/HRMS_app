@@ -41,6 +41,10 @@ import {
   isValidPAN,
   isValidUPI,
   detectBankFromIFSC,
+  validateBankIFSCMatch,
+  findDuplicateKycDocument,
+  registerKycDocument,
+  buildKycContentKey,
 } from '@/lib/api/bankDetails'
 
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -189,7 +193,8 @@ export default function BankDetailsPage() {
   const [targetBankDetail, setTargetBankDetail] = useState<EmployeeBankDetail | null>(null)
   const [rejectionReason, setRejectionReason] = useState('')
   const [docPreviewModalOpen, setDocPreviewModalOpen] = useState(false)
-  const [previewDocData, setPreviewDocData] = useState<{ name: string; empName: string } | null>(null)
+  const [previewDocData, setPreviewDocData] = useState<{ name: string; empName: string; empId?: string } | null>(null)
+  const [kycFileMeta, setKycFileMeta] = useState<{ size?: number; snippet?: string } | null>(null)
   const [copiedAcc, setCopiedAcc] = useState<string | null>(null)
 
   // Load all employees from Supabase
@@ -449,9 +454,26 @@ export default function BankDetailsPage() {
       return
     }
 
-    if (!isValidIFSC(cleanIfsc)) {
-      toast.error('Invalid IFSC Code format. Must be 4 letters + 0 + 6 alphanumeric characters (e.g. HDFC0001234, SBIN0004521).')
+    const ifscCheck = validateBankIFSCMatch(effectiveBank, cleanIfsc)
+    if (!ifscCheck.valid) {
+      toast.error(ifscCheck.reason || 'Invalid IFSC Code format or mismatch with selected bank.')
       return
+    }
+
+    if (documentProofName.trim()) {
+      const kycDup = findDuplicateKycDocument(
+        documentProofName,
+        bankDetailsList,
+        currentSelectedEmp.id,
+        kycFileMeta?.size,
+        kycFileMeta?.snippet
+      )
+      if (kycDup.duplicate) {
+        toast.error(
+          `Duplicate KYC document detected! "${documentProofName}" matches an already uploaded document${kycDup.matchedEmployeeName ? ` for ${kycDup.matchedEmployeeName}` : ''}.`
+        )
+        return
+      }
     }
 
     if (!branchName.trim()) {
@@ -478,9 +500,9 @@ export default function BankDetailsPage() {
     try {
       const fullName = `${currentSelectedEmp.first_name || ''} ${currentSelectedEmp.last_name || ''}`.trim()
       const isSelf = isViewingSelf
-      const statusToSet: 'verified' | 'pending' = !isSelf && isHrOrAdmin && autoVerifyForPayroll
-        ? 'verified'
-        : 'pending'
+      const statusToSet: 'verified' | 'pending' = isSelf
+        ? 'pending'
+        : (isHrOrAdmin && autoVerifyForPayroll ? 'verified' : 'pending')
       const verifier = userEmail || 'HR Administrator'
 
       await submitEmployeeBankDetail({
@@ -505,15 +527,23 @@ export default function BankDetailsPage() {
         verified_by: statusToSet === 'verified' ? verifier : undefined,
       })
 
+      if (documentProofName.trim()) {
+        registerKycDocument({
+          key: buildKycContentKey(documentProofName, kycFileMeta?.size, kycFileMeta?.snippet),
+          fileName: documentProofName.trim(),
+          fileSize: kycFileMeta?.size,
+          employeeId: currentSelectedEmp.id,
+          employeeName: fullName,
+        })
+      }
+
       await loadBankDetails()
       isFormDirtyRef.current = false
       lastLoadedEmpIdRef.current = currentSelectedEmp.id
       toast.success(
-        statusToSet === 'verified'
-          ? `Bank details for ${fullName} recorded and verified successfully!`
-          : isSelf
-          ? 'Bank details submitted for HR approval!'
-          : `Bank details for ${fullName} submitted for HR verification!`
+        isSelf
+          ? 'HR Bank details submitted for Admin verification!'
+          : `Bank details for ${fullName} recorded and ${statusToSet === 'verified' ? 'verified' : 'submitted'} successfully!`
       )
     } catch (err: any) {
       toast.error('Failed to submit bank details: ' + (err?.message || 'Unexpected error'))
@@ -689,9 +719,20 @@ export default function BankDetailsPage() {
       return
     }
 
-    if (!isValidIFSC(cleanIfsc)) {
-      toast.error('Invalid IFSC Code format. Must be 4 letters + 0 + 6 alphanumeric characters.')
+    const ifscCheck = validateBankIFSCMatch(effectiveBank, cleanIfsc)
+    if (!ifscCheck.valid) {
+      toast.error(ifscCheck.reason || 'Invalid IFSC Code format or mismatch with selected bank.')
       return
+    }
+
+    if (modalDocName.trim()) {
+      const kycDup = findDuplicateKycDocument(modalDocName, bankDetailsList, targetEmp.id)
+      if (kycDup.duplicate) {
+        toast.error(
+          `Duplicate KYC document detected! "${modalDocName}" matches an already uploaded document${kycDup.matchedEmployeeName ? ` for ${kycDup.matchedEmployeeName}` : ''}.`
+        )
+        return
+      }
     }
 
     if (!modalBranch.trim()) {
@@ -719,7 +760,11 @@ export default function BankDetailsPage() {
           b.employee_email.toLowerCase() === targetEmp.email?.toLowerCase()
       )
 
-      const statusToSet = modalVerifyDirectly ? 'verified' : 'pending'
+      const isTargetSelf =
+        (employee?.id && targetEmp.id === employee.id) ||
+        targetEmp.id === hrAdminProfile.id ||
+        (userEmail && targetEmp.email?.toLowerCase() === userEmail.toLowerCase())
+      const statusToSet = !isTargetSelf && modalVerifyDirectly ? 'verified' : 'pending'
       const verifier = userEmail || 'HR Administrator'
 
       await submitEmployeeBankDetail({
@@ -743,6 +788,15 @@ export default function BankDetailsPage() {
         status: statusToSet,
         verified_by: statusToSet === 'verified' ? verifier : undefined,
       })
+
+      if (modalDocName.trim()) {
+        registerKycDocument({
+          key: buildKycContentKey(modalDocName),
+          fileName: modalDocName.trim(),
+          employeeId: targetEmp.id,
+          employeeName: fullName,
+        })
+      }
 
       await loadBankDetails()
       setTakeModalOpen(false)
@@ -1451,19 +1505,29 @@ export default function BankDetailsPage() {
                         <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3 shrink-0" /> 5th character must be zero ('0'), not '{ifscCode[4]}'.
                         </p>
-                      ) : isValidIFSC(ifscCode) ? (
-                        <p className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="h-3 w-3 shrink-0" /> Valid Indian IFSC Code {detectBankFromIFSC(ifscCode) ? `(${detectBankFromIFSC(ifscCode)})` : ''}
-                        </p>
-                      ) : ifscCode.length === 11 ? (
-                        <p className="text-[11px] text-rose-500 font-medium flex items-center gap-1">
-                          <AlertTriangle className="h-3 w-3 shrink-0" /> Invalid IFSC structure (Expected: 4 letters + 0 + 6 alphanumeric characters).
-                        </p>
-                      ) : (
-                        <p className="text-[11px] text-slate-500 font-medium">
-                          Format: 4-letter bank code + '0' + 6 alphanumeric characters ({11 - ifscCode.length} more needed).
-                        </p>
-                      )}
+                      ) : (() => {
+                        const effectiveSelectedBank = bankName === 'Other' ? customBankName.trim() : bankName
+                        const ifscCheck = ifscCode.length === 11 ? validateBankIFSCMatch(effectiveSelectedBank, ifscCode) : null
+                        if (ifscCheck?.valid) {
+                          return (
+                            <p className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
+                              <CheckCircle2 className="h-3 w-3 shrink-0" /> Valid Indian IFSC Code {ifscCheck.detectedBank ? `(${ifscCheck.detectedBank})` : ''}
+                            </p>
+                          )
+                        }
+                        if (ifscCode.length === 11 && ifscCheck && !ifscCheck.valid) {
+                          return (
+                            <p className="text-[11px] text-rose-500 font-medium flex items-center gap-1">
+                              <AlertTriangle className="h-3 w-3 shrink-0" /> {ifscCheck.reason}
+                            </p>
+                          )
+                        }
+                        return (
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            Format: 4-letter bank code + '0' + 6 alphanumeric characters ({Math.max(0, 11 - ifscCode.length)} more needed).
+                          </p>
+                        )
+                      })()}
                     </div>
                   </div>
 
@@ -1642,6 +1706,20 @@ export default function BankDetailsPage() {
                                 toast.error('File exceeds maximum size of 5MB. Please choose a smaller file.')
                                 return
                               }
+                              const kycDup = findDuplicateKycDocument(
+                                file.name,
+                                bankDetailsList,
+                                currentSelectedEmp?.id,
+                                file.size
+                              )
+                              if (kycDup.duplicate) {
+                                toast.error(
+                                  `Duplicate KYC document rejected! "${file.name}" is already uploaded${kycDup.matchedEmployeeName ? ` for ${kycDup.matchedEmployeeName}` : ''}.`
+                                )
+                                e.target.value = ''
+                                return
+                              }
+                              setKycFileMeta({ size: file.size, snippet: `${file.name}:${file.size}:${file.lastModified}` })
                               setDocumentProofName(file.name)
                               isFormDirtyRef.current = true
                               toast.success(`Attached "${file.name}" (${(file.size / 1024).toFixed(0)} KB) successfully!`)
@@ -1979,6 +2057,7 @@ export default function BankDetailsPage() {
                                   setPreviewDocData({
                                     name: rec.document_proof_name || 'Cancelled_Cheque_Leaf.pdf',
                                     empName: rec.employee_name,
+                                    empId: rec.employee_id,
                                   })
                                   setDocPreviewModalOpen(true)
                                 }}
@@ -2141,7 +2220,16 @@ export default function BankDetailsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Status:</span>
-                <span className="font-semibold text-emerald-600">Original KYC Document</span>
+                {(() => {
+                  const isDup = previewDocData?.name
+                    ? findDuplicateKycDocument(previewDocData.name, bankDetailsList, previewDocData.empId).duplicate
+                    : false
+                  return isDup ? (
+                    <span className="font-semibold text-rose-600">Duplicate KYC Document</span>
+                  ) : (
+                    <span className="font-semibold text-emerald-600">Original KYC Document</span>
+                  )
+                })()}
               </div>
             </div>
           </div>
@@ -2401,17 +2489,31 @@ export default function BankDetailsPage() {
 
             {/* Direct Verification Checkbox */}
             <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={modalVerifyDirectly}
-                  onChange={(e) => setModalVerifyDirectly(e.target.checked)}
-                  className="h-4 w-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-600 cursor-pointer"
-                />
-                <span className="text-xs font-semibold text-emerald-950">
-                  Mark as Verified immediately for Direct Deposit Payroll (HR KYC confirmed)
-                </span>
-              </label>
+            {(() => {
+              const targetModalEmp = employees.find((e) => e.id === modalTargetEmpId)
+              const isTargetSelf = Boolean(
+                targetModalEmp &&
+                  ((employee?.id && targetModalEmp.id === employee.id) ||
+                    targetModalEmp.id === hrAdminProfile.id ||
+                    (userEmail && targetModalEmp.email?.toLowerCase() === userEmail.toLowerCase()))
+              )
+              return (
+                <label className={`flex items-center gap-2 ${isTargetSelf ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <input
+                    type="checkbox"
+                    disabled={isTargetSelf}
+                    checked={!isTargetSelf && modalVerifyDirectly}
+                    onChange={(e) => setModalVerifyDirectly(e.target.checked)}
+                    className="h-4 w-4 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-600 cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold text-emerald-950">
+                    {isTargetSelf
+                      ? 'Self-submitted HR bank details require Admin verification (Pending)'
+                      : 'Mark as Verified immediately for Direct Deposit Payroll (HR KYC confirmed)'}
+                  </span>
+                </label>
+              )
+            })()}
             </div>
 
             <DialogFooter className="gap-2 pt-2">

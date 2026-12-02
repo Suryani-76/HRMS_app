@@ -167,16 +167,11 @@ export async function checkIn(
   const hour = new Date().getHours()
   const status = hour >= 10 ? 'late' : 'present'
 
-  const isFallbackPin = biometric?.method === 'SECURE_FALLBACK_PIN' || Boolean(biometric?.token?.startsWith('FALLBACK'))
-  const verificationMethod = isFallbackPin
-    ? 'SECURE_FALLBACK_PIN'
-    : (biometric?.method || (biometric?.token ? 'FACE_ID' : 'MANUAL'))
+  const verificationMethod = biometric?.method || (biometric?.token ? 'FACE_ID' : 'MANUAL')
   const verificationStatus = 'VERIFIED'
 
   const biometricTag = biometric?.token
-    ? isFallbackPin
-      ? `[Fallback PIN In | Ref: ${biometric.token}]`
-      : `[Face ID In: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
+    ? `[Face ID In: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
     : null
   const gpsTag = location ? formatGpsNotesTag(location) : null
   const notesTag = [biometricTag, gpsTag].filter(Boolean).join(' ') || null
@@ -425,11 +420,8 @@ export async function checkOut(
   )
   const overtime = Math.max(0, Number((totalWorked - 9).toFixed(2)))
 
-  const isOutFallbackPin = biometric?.method === 'SECURE_FALLBACK_PIN' || Boolean(biometric?.token?.startsWith('FALLBACK'))
   const outBiometricTag = biometric?.token
-    ? isOutFallbackPin
-      ? `[Fallback PIN Out | Ref: ${biometric.token}]`
-      : `[Face ID Out: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
+    ? `[Face ID Out: ${biometric.confidence ?? 98}% match | Ref: ${biometric.token}]`
     : null
   const outGpsTag = location
     ? formatGpsNotesTag(location).replace('[GPS:', '[GPS Out:')
@@ -609,32 +601,60 @@ export async function applyLeave(input: {
   half_day_session?: 'first_half' | 'second_half' | string
 }) {
   let validEmpId = input.employee_id
+  const { data: session } = await supabase.auth.getSession()
+  const sessionEmail = session.session?.user?.email?.toLowerCase().trim()
+  const sessionUserId = session.session?.user?.id
+
+  // Verify the provided employee_id exists in employees table; if missing/synthetic, resolve or provision by email
+  if (validEmpId && validEmpId !== '00000000-0000-0000-0000-000000000010') {
+    const { data: existingEmp } = await supabase.from('employees').select('id').eq('id', validEmpId).maybeSingle()
+    if (!existingEmp?.id) {
+      validEmpId = ''
+    }
+  }
+
   if (!validEmpId || validEmpId === '00000000-0000-0000-0000-000000000010') {
-    const { data: session } = await supabase.auth.getSession()
-    const email = session.session?.user?.email
-    if (email) {
-      const { data: emp } = await supabase.from('employees').select('id').ilike('email', email).maybeSingle()
-      if (emp?.id) validEmpId = emp.id
+    if (sessionEmail) {
+      const { data: emp } = await supabase.from('employees').select('id').ilike('email', sessionEmail).maybeSingle()
+      if (emp?.id) {
+        validEmpId = emp.id
+      } else {
+        const { data: userRow } = await supabase.from('users').select('id, name, employee_id').ilike('email', sessionEmail).maybeSingle()
+        if (userRow?.employee_id) {
+          const { data: linkedEmp } = await supabase.from('employees').select('id').eq('id', userRow.employee_id).maybeSingle()
+          if (linkedEmp?.id) validEmpId = linkedEmp.id
+        }
+        if (!validEmpId || validEmpId === '00000000-0000-0000-0000-000000000010') {
+          const nameParts = (userRow?.name || sessionEmail.split('@')[0] || 'HR').trim().split(/\s+/).filter(Boolean)
+          const firstName = nameParts[0] || 'HR'
+          const lastName = nameParts.slice(1).join(' ') || 'Member'
+          const { data: createdEmp } = await supabase
+            .from('employees')
+            .insert({
+              user_id: sessionUserId || userRow?.id || null,
+              first_name: firstName,
+              last_name: lastName,
+              email: sessionEmail,
+              phone: `+91 90000 ${String(Math.floor(10000 + Math.random() * 89999))}`,
+              status: 'Active',
+              joining_date: new Date().toISOString().slice(0, 10),
+              employment_type: 'Full-time',
+            })
+            .select('id')
+            .maybeSingle()
+          if (createdEmp?.id) {
+            validEmpId = createdEmp.id
+            if (userRow?.id) {
+              await supabase.from('users').update({ employee_id: createdEmp.id }).eq('id', userRow.id)
+            }
+          }
+        }
+      }
     }
   }
 
   if (!validEmpId || validEmpId === '00000000-0000-0000-0000-000000000010') {
     throw new Error('A valid employee profile is required to apply for leave. Please sign in with an employee account.')
-  }
-
-  // Prevent duplicate or overlapping leave applications (pending or approved)
-  const { data: existingLeaves } = await supabase
-    .from('leave_requests')
-    .select('id, start_date, end_date, status')
-    .eq('employee_id', validEmpId)
-    .in('status', ['pending', 'approved'])
-    .lte('start_date', input.end_date)
-    .gte('end_date', input.start_date)
-
-  if (existingLeaves && existingLeaves.length > 0) {
-    throw new Error(
-      `A ${existingLeaves[0].status} leave request already exists for ${existingLeaves[0].start_date} to ${existingLeaves[0].end_date}. Duplicate leave applications are not allowed.`
-    )
   }
 
   const isRoleAdmin = input.isAdmin || input.status === 'approved'
@@ -809,6 +829,7 @@ export async function cancelLeave(id: string) {
 }
 
 export async function fetchLeaveBalances(employeeId: string, year: number): Promise<LeaveBalance[]> {
+  if (!employeeId) return []
   try {
     const { data, error } = await supabase
       .from('leave_balances')
@@ -834,7 +855,32 @@ export async function fetchLeaveBalances(employeeId: string, year: number): Prom
         .from('leave_balances')
         .insert(inserts)
         .select('*, leave_type:leave_types(*)')
-      if (created) return created as LeaveBalance[]
+      if (created && created.length > 0) return created as LeaveBalance[]
+
+      // Fallback when leave_balances cannot be persisted (e.g. non-DB employee ID or RLS):
+      // calculate remaining days directly from leave_types and approved requests for this year
+      const { data: approvedReqs } = await supabase
+        .from('leave_requests')
+        .select('leave_type_id, days, start_date')
+        .eq('employee_id', employeeId)
+        .eq('status', 'approved')
+        .gte('start_date', `${year}-01-01`)
+        .lte('start_date', `${year}-12-31`)
+
+      return types.map((t) => {
+        const usedDays = (approvedReqs ?? [])
+          .filter((r) => r.leave_type_id === t.id)
+          .reduce((sum, r) => sum + (Number(r.days) || 0), 0)
+        return {
+          id: `calc-${employeeId}-${t.id}-${year}`,
+          employee_id: employeeId,
+          leave_type_id: t.id,
+          year,
+          allocated: Number(t.days_per_year) || 0,
+          used: usedDays,
+          leave_type: t,
+        } as LeaveBalance
+      })
     }
   } catch (err) {
     console.error('fetchLeaveBalances error:', err)

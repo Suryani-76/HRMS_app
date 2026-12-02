@@ -319,8 +319,8 @@ export async function submitEmployeeBankDetail(
       id: existing.id,
       status: statusToSet,
       rejection_reason: statusToSet === 'rejected' ? input.rejection_reason : undefined,
-      verified_by: statusToSet === 'verified' ? (input.verified_by || existing.verified_by || 'HR Admin') : undefined,
-      verified_at: statusToSet === 'verified' ? (input.verified_at || existing.verified_at || now) : undefined,
+      verified_by: statusToSet === 'verified' ? (input.verified_by || existing.verified_by || 'HR Admin') : existing.verified_by,
+      verified_at: statusToSet === 'verified' ? (input.verified_at || existing.verified_at || now) : existing.verified_at,
       submitted_at: existing.submitted_at || now,
       updated_at: now,
     }
@@ -532,6 +532,23 @@ export const IFSC_BANK_PREFIX_MAP: Record<string, string> = {
   YESB: 'Yes Bank',
   IDIB: 'Indian Bank',
   CBIN: 'Central Bank of India',
+  IOBA: 'Indian Overseas Bank',
+  UCBA: 'UCO Bank',
+  BKID: 'Bank of India',
+  MAHB: 'Bank of Maharashtra',
+  PSIB: 'Punjab & Sind Bank',
+  KARB: 'Karnataka Bank',
+  SIBL: 'South Indian Bank',
+  RATN: 'RBL Bank',
+  KVBL: 'Karur Vysya Bank',
+  CIUB: 'City Union Bank',
+  BDBL: 'Bandhan Bank',
+  DBSS: 'DBS Bank',
+  SCBL: 'Standard Chartered Bank',
+  HSBC: 'HSBC Bank',
+  CITI: 'Citibank',
+  AIRP: 'Airtel Payments Bank',
+  PYTM: 'Paytm Payments Bank',
 }
 
 /**
@@ -541,5 +558,109 @@ export function detectBankFromIFSC(ifsc: string): string | null {
   if (!ifsc || ifsc.length < 4) return null
   const prefix = ifsc.slice(0, 4).toUpperCase()
   return IFSC_BANK_PREFIX_MAP[prefix] || null
+}
+
+/**
+ * Validate that the IFSC code matches RBI structure AND matches the selected bank name
+ */
+export function validateBankIFSCMatch(
+  bankName: string,
+  ifsc: string
+): { valid: boolean; reason?: string; detectedBank?: string | null } {
+  const cleanIfsc = (ifsc || '').trim().toUpperCase()
+  if (!isValidIFSC(cleanIfsc)) {
+    return {
+      valid: false,
+      reason: 'Invalid IFSC structure (Expected: 4 letters + 0 + 6 alphanumeric characters).',
+      detectedBank: null,
+    }
+  }
+
+  const prefix = cleanIfsc.slice(0, 4)
+  const detectedBank = detectBankFromIFSC(cleanIfsc)
+  const cleanBank = (bankName || '').trim().toLowerCase()
+
+  if (cleanBank && cleanBank !== 'other') {
+    const expectedPrefixes = Object.entries(IFSC_BANK_PREFIX_MAP)
+      .filter(([, name]) => name.toLowerCase() === cleanBank)
+      .map(([p]) => p)
+
+    if (expectedPrefixes.length > 0 && !expectedPrefixes.includes(prefix)) {
+      return {
+        valid: false,
+        reason: `IFSC code "${cleanIfsc}" (prefix "${prefix}") does not match selected bank "${bankName}" (expected ${expectedPrefixes[0]}0xxxxxx).`,
+        detectedBank,
+      }
+    }
+  }
+
+  return { valid: true, detectedBank }
+}
+
+const KYC_REGISTRY_KEY = 'oklut_kyc_fingerprint_registry_v1'
+
+export interface KycFingerprintEntry {
+  key: string
+  fileName: string
+  fileSize?: number
+  employeeId: string
+  employeeName: string
+}
+
+export function buildKycContentKey(fileName: string, fileSize?: number, contentSnippet?: string): string {
+  const namePart = fileName.trim().toLowerCase()
+  return contentSnippet
+    ? `sig:${contentSnippet}`
+    : `file:${namePart}:${fileSize ?? 0}`
+}
+
+export function registerKycDocument(entry: KycFingerprintEntry) {
+  try {
+    if (typeof localStorage === 'undefined') return
+    const raw = localStorage.getItem(KYC_REGISTRY_KEY)
+    const list: KycFingerprintEntry[] = raw ? JSON.parse(raw) : []
+    const filtered = list.filter((e) => e.employeeId !== entry.employeeId)
+    filtered.push(entry)
+    localStorage.setItem(KYC_REGISTRY_KEY, JSON.stringify(filtered))
+  } catch {}
+}
+
+export function findDuplicateKycDocument(
+  fileName: string,
+  records: EmployeeBankDetail[],
+  currentEmployeeId?: string,
+  fileSize?: number,
+  contentSnippet?: string
+): { duplicate: boolean; matchedEmployeeName?: string } {
+  const cleanName = (fileName || '').trim().toLowerCase()
+  if (!cleanName) return { duplicate: false }
+
+  const dbMatch = records.find(
+    (r) =>
+      r.employee_id !== currentEmployeeId &&
+      (r.document_proof_name || '').trim().toLowerCase() === cleanName
+  )
+  if (dbMatch) {
+    return { duplicate: true, matchedEmployeeName: dbMatch.employee_name }
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(KYC_REGISTRY_KEY)
+      const list: KycFingerprintEntry[] = raw ? JSON.parse(raw) : []
+      const sigKey = contentSnippet ? buildKycContentKey(cleanName, fileSize, contentSnippet) : null
+      const matched = list.find((entry) => {
+        if (entry.employeeId === currentEmployeeId) return false
+        if (sigKey && entry.key === sigKey) return true
+        if (fileSize && entry.fileName.toLowerCase() === cleanName && entry.fileSize === fileSize) return true
+        return entry.fileName.toLowerCase() === cleanName
+      })
+      if (matched) {
+        return { duplicate: true, matchedEmployeeName: matched.employeeName }
+      }
+    }
+  } catch {}
+
+  return { duplicate: false }
 }
 

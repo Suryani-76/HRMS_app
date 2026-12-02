@@ -20,6 +20,49 @@ export function extractEmployeeNumber(employeeCode?: string | null): number {
 }
 
 /**
+ * Extracts structured fields from a scanned full QR asset tag if present.
+ */
+export function parseStructuredAssetQrText(raw: string): {
+  laptopCode?: string
+  employeeName?: string
+  employeeId?: string
+  employeeEmail?: string
+  seatingNumber?: string
+} {
+  const text = (raw || '').trim()
+  if (!text) return {}
+  const laptopMatch = text.match(/Laptop\s*(?:ID|Code)?\s*:\s*([^\r\n|]+)/i)
+  const nameMatch = text.match(/(?:Employee\s*)?Name\s*:\s*([^\r\n|]+)/i)
+  const empIdMatch = text.match(/Employee\s*ID\s*:\s*([^\r\n|]+)/i) || text.match(/\bID\s*:\s*([^\r\n|]+)/i)
+  const emailMatch = text.match(/(?:Employee\s*)?Mail\s*:\s*([^\r\n|]+)/i)
+  const seatMatch = text.match(/Seating(?:\s*Number)?\s*:\s*([^\r\n|]+)/i)
+  return {
+    laptopCode: laptopMatch?.[1]?.trim(),
+    employeeName: nameMatch?.[1]?.trim(),
+    employeeId: empIdMatch?.[1]?.trim(),
+    employeeEmail: emailMatch?.[1]?.trim(),
+    seatingNumber: seatMatch?.[1]?.trim(),
+  }
+}
+
+/**
+ * Parses a complete trailing sequence number ONLY from complete asset/employee code strings
+ * (e.g. LP-2026-146, OKL-GEN-2026-146, OKIN260146, #146). Never matches partial prefixes.
+ */
+export function extractExactCodeSequence(raw: string): number | null {
+  const clean = (raw || '').trim().toUpperCase()
+  if (!clean) return null
+  const completeMatch =
+    clean.match(/^(?:LP|OKL-[A-Z]+)-\d{4}-(\d{1,5})$/) ||
+    clean.match(/^OKL-\d{4}-(\d{1,5})$/) ||
+    clean.match(/^OKIN\d{2}(\d{3,5})$/) ||
+    clean.match(/^#?(\d{2,5})$/)
+  if (!completeMatch || !completeMatch[1]) return null
+  const n = parseInt(completeMatch[1], 10)
+  return !isNaN(n) && n > 0 ? n : null
+}
+
+/**
  * Generates a unique, standardized Laptop Code (e.g. "LP-2026-107" or "LP-107").
  */
 export function generateLaptopCode(employeeCode?: string | null, customSerial?: string | null): string {

@@ -93,7 +93,32 @@ function priorityVariant(p?: string | null): 'destructive' | 'warning' | 'second
   return 'secondary'
 }
 
-function getTaskDepartment(task: Task, employees: Employee[]): string {
+function getTaskDepartment(task: Task, employees: Employee[], departments: Array<{ id: string; name: string }> = []): string {
+  const directDept = (task as any).department?.name
+  if (directDept) return directDept
+
+  if (task.department_id) {
+    const matchedDept = departments.find((d) => d.id === task.department_id)
+    if (matchedDept?.name) return matchedDept.name
+  }
+
+  if ((task as any).department_sector_name) {
+    return (task as any).department_sector_name
+  }
+
+  if (task.department_sector && typeof task.department_sector === 'string') {
+    const raw = task.department_sector.trim()
+    if (raw.startsWith('{')) {
+      try {
+        const meta = JSON.parse(raw)
+        if (meta.sector) return String(meta.sector)
+        if (meta.dept) return String(meta.dept)
+      } catch {}
+    } else if (raw && !raw.startsWith('Project:') && !raw.startsWith('ok-ind-') && !raw.startsWith('PRJ-')) {
+      return raw
+    }
+  }
+
   if (task.assignee?.department?.name) return task.assignee.department.name
   if ((task.assignee as any)?.department_name) return (task.assignee as any).department_name
   if (task.assignee_id) {
@@ -354,9 +379,9 @@ export default function TasksPage() {
 
       // 2. Department sector filter
       if (selectedDept !== 'all') {
-        const deptName = getTaskDepartment(t, allEmployeesSafe).toLowerCase()
+        const deptName = getTaskDepartment(t, allEmployeesSafe, departments).toLowerCase()
         const selectedDeptObj = departments.find((d) => d.id === selectedDept)
-        if (selectedDeptObj && deptName !== selectedDeptObj.name.toLowerCase()) {
+        if (selectedDeptObj && t.department_id !== selectedDeptObj.id && deptName !== selectedDeptObj.name.toLowerCase()) {
           return false
         }
       }
@@ -558,6 +583,7 @@ export default function TasksPage() {
     }
 
     try {
+      const selectedDeptObj = taskDeptId !== 'all' ? departments.find((d) => d.id === taskDeptId) : undefined
       await create.mutateAsync({
         title: title.trim(),
         description: description?.trim() || undefined,
@@ -567,6 +593,7 @@ export default function TasksPage() {
         project_id: taskProjectId !== 'none' ? taskProjectId : (matchedProjectSuggestion?.id || undefined),
         project_code: nextProjectCodePreview,
         department_id: taskDeptId !== 'all' ? taskDeptId : undefined,
+        department_sector: selectedDeptObj?.name || undefined,
         due_date: dueDate || undefined,
         priority,
       } as any)
@@ -677,7 +704,9 @@ export default function TasksPage() {
               <SelectContent>
                 <SelectItem value="all">All Departments ({tasks.length})</SelectItem>
                 {departments.map((d) => {
-                  const deptCount = tasks.filter((t) => getTaskDepartment(t, employees).toLowerCase() === d.name.toLowerCase()).length
+                  const deptCount = tasks.filter(
+                    (t) => t.department_id === d.id || getTaskDepartment(t, employees, departments).toLowerCase() === d.name.toLowerCase()
+                  ).length
                   return (
                     <SelectItem key={d.id} value={d.id}>
                       {d.name} ({deptCount})
@@ -705,7 +734,9 @@ export default function TasksPage() {
             </button>
             {departments.map((d) => {
               const isSelected = selectedDept === d.id
-              const count = tasks.filter((t) => getTaskDepartment(t, employees).toLowerCase() === d.name.toLowerCase()).length
+              const count = tasks.filter(
+                (t) => t.department_id === d.id || getTaskDepartment(t, employees, departments).toLowerCase() === d.name.toLowerCase()
+              ).length
               return (
                 <button
                   key={d.id}
@@ -772,7 +803,7 @@ export default function TasksPage() {
                   const assigneeName = t.assignee
                     ? `${t.assignee.first_name} ${t.assignee.last_name}`
                     : 'Unassigned'
-                  const deptName = getTaskDepartment(t, employees)
+                  const deptName = getTaskDepartment(t, employees, departments)
                   const projectInfo = resolveTaskProject(t, projects)
 
                   return (
@@ -934,7 +965,7 @@ export default function TasksPage() {
                     <div key={t.id} className="relative">
                       <TaskCard
                         task={t}
-                        deptName={getTaskDepartment(t, employees)}
+                        deptName={getTaskDepartment(t, employees, departments)}
                         projects={projects}
                         employees={allEmployeesSafe}
                         onStatusChange={(id, s) => updateStatus.mutate({ id, status: s })}

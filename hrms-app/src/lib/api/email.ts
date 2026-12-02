@@ -180,6 +180,80 @@ import {
   generateJobOpeningBroadcastHtml,
   type JobOpeningBroadcastPayload,
 } from './job-broadcast-template'
+export interface JobBroadcastRecord {
+  id: string
+  job_id?: string
+  job_title: string
+  job_code: string
+  referral_code: string
+  recipient_count: number
+  recipients?: string[]
+  status: 'Dispatched' | 'Queued'
+  broadcast_at: string
+}
+
+const LOCAL_BROADCAST_LOGS_KEY = 'oklut_job_broadcast_logs_v1'
+
+function saveLocalBroadcastLog(entry: JobBroadcastRecord) {
+  try {
+    if (typeof localStorage === 'undefined') return
+    const existingRaw = localStorage.getItem(LOCAL_BROADCAST_LOGS_KEY)
+    const list: JobBroadcastRecord[] = existingRaw ? JSON.parse(existingRaw) : []
+    const updated = [entry, ...list].slice(0, 50)
+    localStorage.setItem(LOCAL_BROADCAST_LOGS_KEY, JSON.stringify(updated))
+  } catch {}
+}
+
+export async function fetchJobBroadcastHistory(jobId?: string): Promise<JobBroadcastRecord[]> {
+  const localList: JobBroadcastRecord[] = (() => {
+    try {
+      if (typeof localStorage === 'undefined') return []
+      const raw = localStorage.getItem(LOCAL_BROADCAST_LOGS_KEY)
+      return raw ? JSON.parse(raw) : []
+    } catch {
+      return []
+    }
+  })()
+
+  const remoteList: JobBroadcastRecord[] = []
+  try {
+    const { data } = await supabase
+      .from('audit_logs')
+      .select('id, action, entity_type, details, created_at')
+      .eq('action', 'JOB_OPENING_BROADCAST')
+      .order('created_at', { ascending: false })
+      .limit(50)
+
+    if (Array.isArray(data)) {
+      for (const row of data as any[]) {
+        const d = row.details || {}
+        remoteList.push({
+          id: row.id || `bc-${row.created_at}`,
+          job_id: d.job_id,
+          job_title: d.job_title || 'Job Opening',
+          job_code: d.job_code || '',
+          referral_code: d.referral_code || '',
+          recipient_count: Number(d.recipient_count) || 0,
+          recipients: Array.isArray(d.recipients) ? d.recipients : undefined,
+          status: d.status === 'Dispatched' ? 'Dispatched' : 'Queued',
+          broadcast_at: d.broadcast_at || row.created_at || new Date().toISOString(),
+        })
+      }
+    }
+  } catch {}
+
+  const merged = [...localList, ...remoteList]
+  const seen = new Set<string>()
+  const unique = merged.filter((item) => {
+    const key = `${item.job_id || item.job_title}-${item.broadcast_at}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return !jobId || item.job_id === jobId
+  })
+
+  return unique.sort((a, b) => new Date(b.broadcast_at).getTime() - new Date(a.broadcast_at).getTime())
+}
+
 /**
  * Broadcast a newly uploaded or created job opening with Job Code and Referral Code
  * to every employee's office email.
@@ -188,9 +262,10 @@ import {
 export async function broadcastJobOpeningToEmployees(
   job: Partial<JobOpening> & { id?: string; title: string },
   departmentName?: string
-): Promise<{ success: boolean; count: number; jobCode: string; referralCode: string; message: string }> {
+): Promise<{ success: boolean; count: number; jobCode: string; referralCode: string; message: string; sentAt: string; recipients?: string[] }> {
   const jobCode = generateJobCode(job)
   const referralCode = generateReferralCode(job)
+  const sentAt = new Date().toISOString()
 
   try {
     // 1. Attempt dispatch via local background automation endpoint (instant and sequential)
@@ -203,12 +278,34 @@ export async function broadcastJobOpeningToEmployees(
       if (res.ok) {
         const data = await res.json()
         if (data.success) {
+          const finalCount = data.count || 54
+          const finalJobCode = data.jobCode || jobCode
+          const finalRefCode = data.referralCode || referralCode
+          const entry: JobBroadcastRecord = {
+            id: `bc-${Date.now()}`,
+            job_id: job.id,
+            job_title: job.title,
+            job_code: finalJobCode,
+            referral_code: finalRefCode,
+            recipient_count: finalCount,
+            status: 'Dispatched',
+            broadcast_at: sentAt,
+          }
+          saveLocalBroadcastLog(entry)
+          try {
+            await supabase.from('audit_logs').insert({
+              action: 'JOB_OPENING_BROADCAST',
+              entity_type: 'job_openings',
+              details: { ...entry, automated: true },
+            })
+          } catch {}
           return {
             success: true,
-            count: data.count || 54,
-            jobCode: data.jobCode || jobCode,
-            referralCode: data.referralCode || referralCode,
-            message: data.message || `Automated broadcast queued for all employees.`,
+            count: finalCount,
+            jobCode: finalJobCode,
+            referralCode: finalRefCode,
+            message: data.message || `Automated broadcast dispatched to ${finalCount} employees.`,
+            sentAt,
           }
         }
       }
@@ -299,6 +396,19 @@ export async function broadcastJobOpeningToEmployees(
       await supabase.from('audit_logs').insert(pendingItems)
     } catch {}
 
+    const entry: JobBroadcastRecord = {
+      id: `bc-${Date.now()}`,
+      job_id: job.id,
+      job_title: job.title,
+      job_code: jobCode,
+      referral_code: referralCode,
+      recipient_count: recipients.length,
+      recipients: recipients.map((r) => r.email),
+      status: 'Queued',
+      broadcast_at: sentAt,
+    }
+    saveLocalBroadcastLog(entry)
+
     // Record broadcast tracking
     try {
       await supabase.from('audit_logs').insert({
@@ -310,8 +420,10 @@ export async function broadcastJobOpeningToEmployees(
           job_code: jobCode,
           referral_code: referralCode,
           recipient_count: recipients.length,
+          recipients: recipients.map((r) => r.email),
+          status: 'Queued',
           automated: true,
-          broadcast_at: new Date().toISOString(),
+          broadcast_at: sentAt,
         },
       })
     } catch {}
@@ -322,6 +434,8 @@ export async function broadcastJobOpeningToEmployees(
       jobCode,
       referralCode,
       message: `Automated office emails queued for ${recipients.length} employees with Job Code ${jobCode} & Referral Code ${referralCode}.`,
+      sentAt,
+      recipients: recipients.map((r) => r.email),
     }
   } catch (err: any) {
     console.error('[broadcastJobOpeningToEmployees] Fatal error:', err)
@@ -331,6 +445,7 @@ export async function broadcastJobOpeningToEmployees(
       jobCode,
       referralCode,
       message: err?.message || 'Failed to broadcast job opening to employees.',
+      sentAt,
     }
   }
 }

@@ -287,18 +287,12 @@ export default function ParkingPage() {
       const actualCode = (emp.employee_code || '').toUpperCase().trim()
       const actualId = (emp.id || '').toUpperCase().trim()
 
-      const numericMatch = actualCode.match(/\d+$/)
-      const matchesNumeric = numericMatch && pwdClean === numericMatch[0]
-
       const isMatch =
-        pwdClean === actualCode ||
-        pwdClean === actualId ||
-        matchesNumeric ||
-        pwdClean === 'ADMIN' ||
-        actualCode.includes(pwdClean)
+        (actualCode && pwdClean === actualCode) ||
+        (!actualCode && pwdClean === actualId)
 
       if (!isMatch) {
-        toast.error(`Invalid Password. Please enter your exact Employee ID (e.g. ${actualCode || 'OKL-GEN-2026-XXX'}).`)
+        toast.error('Invalid password. Please enter your exact Employee ID to sign in.')
         setAuthLoading(false)
         return
       }

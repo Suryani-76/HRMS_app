@@ -31,6 +31,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useTheme } from '@/components/providers/theme-provider'
 import {
   ClipboardList,
   UserSearch,
@@ -49,6 +50,8 @@ import {
   FileText,
   Clock,
   ArrowRight,
+  Sun,
+  Moon,
   Bell,
   LogOut,
   Info,
@@ -409,8 +412,21 @@ function mapDbCandidateToSnapshot(row: DbCandidateRow): PortalSnapshot | null {
 
 
 // ============================================================================
-// Top navigation — notifications, sign out
+// Top navigation — theme toggle, notifications, sign out
 // ============================================================================
+function ThemeToggle() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      aria-label="Toggle theme"
+    >
+      {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+    </Button>
+  )
+}
 
 interface NotificationItem {
   id: string
@@ -2186,12 +2202,15 @@ export default function CandidatePortalPage() {
     return (
       <div className="flex min-h-screen flex-col bg-muted/30">
         <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
-          <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 sm:px-6">
-            <div className="flex items-center gap-2 font-semibold">
-              <img src={oklutLogo} alt="Oklut" className="h-9 w-auto object-contain" />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-[#00135A]"> Candidate Portal</span>
+          <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+            <div className="flex items-center gap-2.5 font-semibold">
+              <span className="inline-flex items-center rounded-lg bg-white px-2 py-1 shadow-xs">
+                <img src={oklutLogo} alt="Oklut" className="h-8 w-auto object-contain" />
+              </span>
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-indigo-700 dark:from-sky-400 dark:to-indigo-200">Candidate Portal</span>
             </div>
             <div className="flex items-center gap-1.5">
+              <ThemeToggle />
             </div>
           </div>
         </header>
@@ -2250,12 +2269,15 @@ export default function CandidatePortalPage() {
   return (
     <div className="flex min-h-screen flex-col bg-muted/30">
       <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2 font-semibold">
-            <img src={oklutLogo} alt="Oklut" className="h-9 w-auto object-contain" />
-            <span className="hidden sm:inline"> Candidate Portal</span>
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2.5 font-semibold">
+            <span className="inline-flex items-center rounded-lg bg-white px-2 py-1 shadow-xs">
+              <img src={oklutLogo} alt="Oklut" className="h-8 w-auto object-contain" />
+            </span>
+            <span className="hidden sm:inline text-foreground">Candidate Portal</span>
           </div>
           <div className="flex items-center gap-1.5">
+            <ThemeToggle />
             <NotificationBell notifications={notifications} onMarkAllRead={handleMarkAllAsRead} onMarkAsRead={handleMarkAsRead} />
             <Button variant="outline" size="sm" onClick={handleSignOut}>
               <LogOut className="mr-1.5 h-4 w-4" /> Sign Out
@@ -2264,9 +2286,9 @@ export default function CandidatePortalPage() {
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 p-6 pt-6 md:p-12 md:pt-8">
+      <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-6 sm:px-6 md:py-8">
         <div>
-          <h1 className="inline-block text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-[#00135A] text-3xl font-bold tracking-tight">Application Status</h1>
+          <h1 className="inline-block text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-indigo-700 dark:from-sky-400 dark:to-indigo-200 text-3xl font-bold tracking-tight">Application Status</h1>
           <p className="text-muted-foreground">Welcome back, {candidate.name}</p>
         </div>
 
@@ -2322,7 +2344,7 @@ export default function CandidatePortalPage() {
                     .map(i => (
                     <div key={i.id} className="p-3.5 border rounded-xl bg-card shadow-sm">
                       <div className="flex justify-between font-medium items-center">
-                        <span className="font-semibold text-slate-900">{i.round}</span>
+                        <span className="font-semibold text-foreground">{i.round}</span>
                         <StatusPill status={i.status || 'scheduled'} />
                       </div>
                       <div className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5">
@@ -2674,7 +2696,7 @@ export default function CandidatePortalPage() {
                           <Clock className="h-5 w-5 animate-spin" />
                         </div>
                         <div>
-                          <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                          <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
                             Pre-Offer Verification Documents Under Review
                           </CardTitle>
                           <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -2900,7 +2922,7 @@ export default function CandidatePortalPage() {
                         <Lock className="h-5 w-5" />
                       </div>
                       <div>
-                        <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                        <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
                           Terms Accepted ✓ — Pending Offer Letter Release
                         </CardTitle>
                         <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -3499,11 +3521,11 @@ function ExamRound({
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="flex items-center justify-between rounded-lg border bg-indigo-50/70 px-4 py-3">
-                <span className="text-sm font-semibold text-indigo-950 flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-indigo-600" /> Exam In Progress
+              <div className="flex items-center justify-between rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 px-4 py-3">
+                <span className="text-sm font-semibold text-indigo-950 dark:text-indigo-100 flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" /> Exam In Progress
                 </span>
-                <span className="flex items-center gap-1.5 font-mono font-bold text-indigo-700 bg-white px-3 py-1 rounded-md border border-indigo-200">
+                <span className="flex items-center gap-1.5 font-mono font-bold text-indigo-700 dark:text-indigo-200 bg-background px-3 py-1 rounded-md border border-indigo-200 dark:border-indigo-700">
                   <Timer className="h-4 w-4" /> {mm}:{ss}
                 </span>
               </div>
@@ -3511,10 +3533,10 @@ function ExamRound({
               {/* Realistic Assessment Questions */}
               <div className="space-y-5">
                 {IN_BROWSER_EXAM_QUESTIONS.map((q, qIndex) => (
-                  <div key={q.id} className="rounded-xl border bg-card p-4 space-y-3 shadow-sm">
+                  <div key={q.id} className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="font-semibold text-sm text-slate-900 leading-snug">
-                        <span className="text-indigo-600 mr-1.5">Q{qIndex + 1}.</span> {q.question}
+                      <div className="font-semibold text-sm text-foreground leading-snug">
+                        <span className="text-indigo-600 dark:text-indigo-400 mr-1.5">Q{qIndex + 1}.</span> {q.question}
                       </div>
                       <Badge variant="outline" className="text-[10px] text-muted-foreground shrink-0">
                         {q.category}
@@ -3531,12 +3553,12 @@ function ExamRound({
                             onClick={() => setSelectedAnswers(prev => ({ ...prev, [q.id]: optIdx }))}
                             className={`p-3 rounded-lg border text-xs text-left transition-all font-medium flex items-center gap-2.5 ${
                               isSelected
-                                ? 'border-indigo-600 bg-indigo-50 text-indigo-900 font-semibold ring-1 ring-indigo-600'
-                                : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700'
+                                ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-100 font-semibold ring-1 ring-indigo-600'
+                                : 'border-border hover:border-primary/40 hover:bg-accent text-foreground'
                             }`}
                           >
-                            <span className={`h-5 w-5 rounded-full border flex items-center justify-center text-[10px] font-bold ${
-                              isSelected ? 'bg-indigo-600 text-white border-indigo-600' : 'border-slate-300 text-slate-500'
+                            <span className={`h-5 w-5 rounded-full border flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                              isSelected ? 'bg-indigo-600 text-white border-indigo-600' : 'border-muted-foreground/40 text-muted-foreground'
                             }`}>
                               {String.fromCharCode(65 + optIdx)}
                             </span>

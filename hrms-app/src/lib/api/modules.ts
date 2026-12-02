@@ -1216,15 +1216,32 @@ export async function createMeetingHallBooking(input: {
       })
     } catch {}
   } else {
-    // Notify admin/management of pending request
+    // Notify Admin and HR management users specifically for approval
     try {
-      await supabase.from('notifications').insert({
-        type: 'info',
-        title: `Meeting Hall Booking Request: ${input.title}`,
-        message: `New booking request for "${input.title}" ${dateStr} (${timeStr}). Please review and approve.`,
-        link: '/meeting-hall',
-        is_read: false,
-      })
+      const { data: managers } = await supabase
+        .from('users')
+        .select('id, role:roles!inner(name)')
+        .in('role.name', ['Admin', 'HR'])
+
+      if (managers && managers.length > 0) {
+        const notifRows = managers.map((mgr) => ({
+          user_id: mgr.id,
+          type: 'info' as const,
+          title: `Meeting Hall Booking Request: ${input.title}`,
+          message: `New booking request for "${input.title}" ${dateStr} (${timeStr}). Please review and approve.`,
+          link: '/meeting-hall',
+          is_read: false,
+        }))
+        await supabase.from('notifications').insert(notifRows)
+      } else {
+        await supabase.from('notifications').insert({
+          type: 'info',
+          title: `Meeting Hall Booking Request: ${input.title}`,
+          message: `New booking request for "${input.title}" ${dateStr} (${timeStr}). Please review and approve.`,
+          link: '/meeting-hall',
+          is_read: false,
+        })
+      }
     } catch {}
   }
 

@@ -209,6 +209,32 @@ export async function fetchParkingPassByEmployee(email: string, employeeCode?: s
 export async function submitVehicleParkingRequest(
   payload: Omit<ParkingPass, 'id' | 'created_at' | 'status' | 'is_checked_in'>
 ): Promise<ParkingPass> {
+  const normPlate = (payload.vehicle_number || '').toUpperCase().replace(/[\s-]/g, '')
+  const normLicense = (payload.license_number || '').toUpperCase().replace(/[\s-]/g, '')
+  const normEmail = (payload.employee_email || '').toLowerCase().trim()
+  const normEmpCode = (payload.employee_code || '').toUpperCase().trim()
+
+  // Prevent duplicate submissions for same vehicle plate, driving license, or active/pending employee pass
+  const existingPasses = await fetchAllParkingPasses()
+  for (const existing of existingPasses) {
+    if (existing.status === 'Rejected') continue
+    const existingPlate = (existing.vehicle_number || '').toUpperCase().replace(/[\s-]/g, '')
+    if (normPlate && existingPlate === normPlate) {
+      throw new Error(`Duplicate entry: Vehicle number ${payload.vehicle_number} is already registered (${existing.status}).`)
+    }
+    const existingLicense = (existing.license_number || '').toUpperCase().replace(/[\s-]/g, '')
+    if (normLicense && existingLicense && existingLicense === normLicense) {
+      throw new Error(`Duplicate entry: Driving License ${payload.license_number} is already associated with an existing parking pass.`)
+    }
+    const sameEmployee =
+      (payload.employee_id && existing.employee_id === payload.employee_id) ||
+      (normEmail && existing.employee_email?.toLowerCase().trim() === normEmail) ||
+      (normEmpCode && existing.employee_code?.toUpperCase().trim() === normEmpCode)
+    if (sameEmployee) {
+      throw new Error(`Duplicate submission: An active or pending parking request already exists for ${payload.employee_name || payload.employee_email}.`)
+    }
+  }
+
   const newPass: ParkingPass = {
     ...payload,
     id: crypto.randomUUID ? crypto.randomUUID() : `pass_${Date.now()}`,

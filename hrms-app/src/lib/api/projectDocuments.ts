@@ -16,16 +16,52 @@ export const PROJECT_DOC_TYPES = [
   'Other Project Document',
 ]
 
-export const GENERAL_DOC_TYPES = [
+export const GENERAL_DOC_NAMES = [
+  'Offer Letter',
   'Resume',
   'ID Proof',
   'Address Proof',
   'Education',
   'Experience Letter',
-  'Offer Letter',
   'Contract',
+  'Payslip',
+  'NDA',
   'Other Personal Document',
 ]
+
+export const DOCUMENT_FORMAT_TYPES = [
+  'PDF',
+  'JPG',
+  'PNG',
+  'Word (DOC/DOCX)',
+  'Excel (XLS/XLSX)',
+  'CSV',
+  'Text',
+  'Other',
+]
+
+export const GENERAL_DOC_TYPES = DOCUMENT_FORMAT_TYPES
+
+const VIDEO_EXT_REGEX = /\.(mp4|mov|avi|wmv|flv|mkv|webm|m4v|3gp|mpeg|mpg)$/i
+
+export function isVideoFile(file: { name?: string; type?: string } | null | undefined): boolean {
+  if (!file) return false
+  if (file.type && file.type.toLowerCase().startsWith('video/')) return true
+  if (file.name && VIDEO_EXT_REGEX.test(file.name.trim())) return true
+  return false
+}
+
+export function detectDocumentFormatFromFile(fileName?: string): string {
+  const name = (fileName || '').toLowerCase()
+  if (name.endsWith('.pdf')) return 'PDF'
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'JPG'
+  if (name.endsWith('.png')) return 'PNG'
+  if (name.endsWith('.doc') || name.endsWith('.docx')) return 'Word (DOC/DOCX)'
+  if (name.endsWith('.xls') || name.endsWith('.xlsx')) return 'Excel (XLS/XLSX)'
+  if (name.endsWith('.csv')) return 'CSV'
+  if (name.endsWith('.txt')) return 'Text'
+  return ''
+}
 
 const LOCAL_PROJECT_DOCS_KEY = 'hrms_project_documents_v1'
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { Loader2, User, PhoneCall, Home, MapPin, Briefcase, DollarSign, CheckSquare, Square, AlertCircle } from 'lucide-react'
 import { validateCity, validateState, validateCountry, validatePostalCode } from '@/lib/addressValidation'
 import { cn } from '@/lib/utils'
@@ -342,15 +343,46 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
 
     // Mandatory field validation
     if (!form.first_name.trim() || !form.last_name.trim() || !form.joining_date) {
-      setError('First name, last name and joining date are required.')
+      const msg = 'First name, last name and joining date are required.'
+      setError(msg)
+      toast.error(msg)
       return
     }
+    const nameRegex = /^[A-Za-z][A-Za-z\s.'-]*$/
+    if (!nameRegex.test(form.first_name.trim()) || !nameRegex.test(form.last_name.trim())) {
+      const msg = 'First name and last name must contain only letters (no numbers or special characters).'
+      setError(msg)
+      toast.error(msg)
+      return
+    }
+    if (form.date_of_birth) {
+      const now = new Date()
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const adultCutoff = new Date(now.getFullYear() - 18, now.getMonth(), now.getDate())
+      const maxAdultDob = `${adultCutoff.getFullYear()}-${String(adultCutoff.getMonth() + 1).padStart(2, '0')}-${String(adultCutoff.getDate()).padStart(2, '0')}`
+      if (form.date_of_birth >= todayStr) {
+        const msg = 'Date of birth cannot be today or a future date.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+      if (form.date_of_birth > maxAdultDob) {
+        const msg = 'Employee must be at least 18 years old.'
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+    }
     if (!form.email.trim()) {
-      setError('Email address is required. It is used as a unique login key for this employee.')
+      const msg = 'Email address is required. It is used as a unique login key for this employee.'
+      setError(msg)
+      toast.error(msg)
       return
     }
     if (!form.phone.trim()) {
-      setError('Phone number is required. It serves as a secondary unique identifier to distinguish employees with the same name.')
+      const msg = 'Phone number is required. It serves as a secondary unique identifier to distinguish employees with the same name.'
+      setError(msg)
+      toast.error(msg)
       return
     }
     // Basic email format check
@@ -567,7 +599,16 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
               </div>
               <div className="space-y-2">
                 <Label>Date of birth</Label>
-                <Input type="date" value={form.date_of_birth} onChange={(e) => set('date_of_birth', e.target.value)} />
+                <Input
+                  type="date"
+                  max={(() => {
+                    const now = new Date()
+                    const cutoff = new Date(now.getFullYear() - 18, now.getMonth(), now.getDate())
+                    return `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`
+                  })()}
+                  value={form.date_of_birth}
+                  onChange={(e) => set('date_of_birth', e.target.value)}
+                />
               </div>
               <div className="space-y-2">
                 <Label>Marital status</Label>
@@ -604,7 +645,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
                 Primary contact person in case of medical or workplace emergencies.
               </p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-3 items-end">
               <div className="space-y-2">
                 <Label htmlFor="ec_name">Guardian / Contact Name</Label>
                 <Input
@@ -631,7 +672,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="ec_phone">Emergency Contact Number * <span className="text-xs text-muted-foreground font-normal">(10 digits)</span></Label>
+                <Label htmlFor="ec_phone" className="block truncate">Emergency Contact * <span className="text-xs text-muted-foreground font-normal">(10 digits)</span></Label>
                 <Input
                   type="tel"
                   inputMode="numeric"
@@ -648,7 +689,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
 
           {/* 3. Current Address */}
           <div className="space-y-4 rounded-lg border p-4 bg-muted/10">
-            <h3 className="text-sm font-semibold flex items-center gap-2 text-slate-900">
+            <h3 className="text-sm font-semibold flex items-center gap-2 text-foreground">
               <Home className="h-4 w-4 text-blue-600" /> Current Address
             </h3>
             <div className="space-y-2">
@@ -731,7 +772,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
           {/* 4. Permanent Address */}
           <div className="space-y-4 rounded-lg border p-4 bg-muted/10">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <h3 className="text-sm font-semibold flex items-center gap-2 text-slate-900">
+              <h3 className="text-sm font-semibold flex items-center gap-2 text-foreground">
                 <MapPin className="h-4 w-4 text-emerald-600" /> Permanent Address
               </h3>
               <button
@@ -828,7 +869,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
 
           {/* 5. Employment & Branch */}
           <div className="space-y-4 rounded-lg border p-4 bg-muted/10">
-            <h3 className="text-sm font-semibold flex items-center gap-2 text-slate-900">
+            <h3 className="text-sm font-semibold flex items-center gap-2 text-foreground">
               <Briefcase className="h-4 w-4 text-indigo-600" /> Employment & Organization
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -908,7 +949,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
           {/* 6. Compensation (Admin only) */}
           {isAdmin && (
             <div className="space-y-4 rounded-lg border p-4 bg-muted/10">
-              <h3 className="text-sm font-semibold flex items-center gap-2 text-slate-900">
+              <h3 className="text-sm font-semibold flex items-center gap-2 text-foreground">
                 <DollarSign className="h-4 w-4 text-emerald-600" /> Compensation Details
               </h3>
               <div className="grid gap-4 sm:grid-cols-2">

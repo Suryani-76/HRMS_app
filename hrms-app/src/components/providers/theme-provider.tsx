@@ -18,20 +18,34 @@ const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undef
 
 export function ThemeProvider({
   children,
+  defaultTheme = 'light',
   storageKey = 'hrms-theme',
   ...props
 }: ThemeProviderProps) {
-  const [theme] = useState<Theme>('light')
-  const setTheme = (_next: Theme) => {}
+  const [theme, setTheme] = useState<Theme>(() => {
+    const stored = localStorage.getItem(storageKey)
+    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored
+    return defaultTheme
+  })
 
   useEffect(() => {
     const root = window.document.documentElement
-    root.classList.remove('dark')
-    root.classList.add('light')
-    localStorage.setItem(storageKey, 'light')
-  }, [storageKey])
+    root.classList.remove('light', 'dark')
+    if (theme === 'system') {
+      const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      root.classList.add(systemTheme)
+    } else {
+      root.classList.add(theme)
+    }
+    localStorage.setItem(storageKey, theme)
+  }, [theme])
 
-  const resolvedTheme: 'light' | 'dark' = 'light'
+  const resolvedTheme: 'light' | 'dark' =
+    theme === 'system'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light'
+      : theme
 
   return (
     <ThemeProviderContext.Provider {...props} value={{ theme, setTheme, resolvedTheme }}>

@@ -27,7 +27,7 @@ function Item({
       className={({ isActive }) =>
         cn(
           'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-300',
-          'text-slate-500 hover:bg-slate-100/50 hover:text-slate-900',
+          'text-muted-foreground hover:bg-accent hover:text-foreground',
           isActive && 'bg-primary/10 text-primary hover:bg-primary/15 shadow-sm',
         )
       }
@@ -56,9 +56,11 @@ export function SidebarNav({ onNavigate }: SidebarNavProps) {
   const sections = isManager ? adminNav : employeeNav
 
   return (
-    <div className="flex h-full flex-col gap-1 overflow-y-auto custom-scrollbar py-4 bg-white/40 backdrop-blur-xl border-r border-slate-200/50">
+    <div className="flex h-full flex-col gap-1 overflow-y-auto custom-scrollbar py-4 bg-card/85 dark:bg-card/95 backdrop-blur-xl border-r border-border">
       <div className="mb-6 px-6">
-        <Logo size="lg" />
+        <span className="inline-flex items-center rounded-xl dark:bg-white px-2.5 py-1">
+          <Logo size="lg" />
+        </span>
       </div>
       {sections.map((section) => (
         <Section key={section.title} {...section} onNavigate={onNavigate} />

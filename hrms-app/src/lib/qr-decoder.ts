@@ -722,11 +722,35 @@ export function decodeQrFromImage(canvas: HTMLCanvasElement): string | null {
       }
     }
 
-    // Try decoding with detected mask (and if it fails, try other masks 0..7)
-    const masksToTry = [bestMatch.mask, 0, 1, 2, 3, 4, 5, 6, 7]
-    for (const m of masksToTry) {
+    // Reject decoding if format info Hamming distance is too high (corrupted/non-QR region)
+    if (minHamming > 4) continue
+
+    const isPrintableText = (txt: string): boolean => {
+      if (!txt || txt.trim().length < 3) return false
+      let printable = 0
+      for (let i = 0; i < txt.length; i++) {
+        const code = txt.charCodeAt(i)
+        if ((code >= 32 && code <= 126) || code === 9 || code === 10 || code === 13) {
+          printable++
+        }
+      }
+      return printable / txt.length >= 0.85
+    }
+
+    // Try detected mask first; only fall back to other masks if they yield valid readable asset text
+    const primaryText = decodeQrBitstream(matrix, version, bestMatch.mask)
+    if (primaryText && isPrintableText(primaryText)) {
+      return primaryText
+    }
+
+    const fallbackMasks = [0, 1, 2, 3, 4, 5, 6, 7].filter((m) => m !== bestMatch.mask)
+    for (const m of fallbackMasks) {
       const text = decodeQrBitstream(matrix, version, m)
-      if (text) {
+      if (
+        text &&
+        isPrintableText(text) &&
+        /(?:LP-\d|OKL-|OKIN|Employee\s*(?:Name|ID|Mail)|Laptop\s*ID)/i.test(text)
+      ) {
         return text
       }
     }

@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-01T17:22:24.595Z",
+  "testedAt": "2026-12-02T06:36:31.647Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,12 +7,12 @@
     "passConfigured": true
   },
   "steps": [
-    "[+198ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Tue, 01 Dec 2026 22:52:27 +0530 ",
+    "[+774ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Wed, 02 Dec 2026 12:06:34 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
-    "S: 250-kindle.herosite.pro Hello localhost [183.83.224.90]",
+    "S: 250-kindle.herosite.pro Hello localhost [106.192.19.166]",
     "S: 250-SIZE 52428800",
     "S: 250-LIMITS MAILMAX=1000 RCPTMAX=50000",
     "S: 250-8BITMIME",
@@ -28,144 +28,143 @@
     "S: 235 Authentication succeeded",
     "C: AUTH OK (235 Authentication succeeded)",
     "C: QUIT",
-    "S: 221 kindle.herosite.pro closing connection",
-    "ERROR: read ECONNRESET"
+    "S: 221 kindle.herosite.pro closing connection"
   ],
   "connected": true,
   "authenticated": true,
   "success": true,
-  "error": "Socket Error: read ECONNRESET",
+  "error": null,
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 198,
-  "totalTimeMs": 356,
+  "connectionTimeMs": 774,
+  "totalTimeMs": 1266,
   "recentAuditLogs": [
     {
-      "id": "5ebcc449-a5ab-4503-9d44-05be1eafbbd7",
+      "id": "18bea9aa-2543-4efd-9782-525b3b759a44",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "nanda@gmail.com",
+        "to": "pooji@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-LLAXXK",
+        "refId": "CAND-HQTQJZ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:55:19.259Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (full stack developer(test purpose))"
+        "sent_at": "2026-12-02T04:27:27.764Z",
+        "subject": "🏆 Stage Cleared: You passed Technical (Java Developer) — OKLUT"
       },
-      "created_at": "2026-12-01T12:55:19.335485+00:00"
+      "created_at": "2026-12-02T04:27:27.849591+00:00"
     },
     {
-      "id": "74e9bfb6-0ad9-477b-b269-263b65f5acca",
+      "id": "1173d677-94da-4a68-9ccc-7df563391220",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-6LBYQQ",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:45:42.102Z",
-        "subject": "🏆 Stage Cleared: You passed HR (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
-      },
-      "created_at": "2026-12-01T12:45:44.363101+00:00"
-    },
-    {
-      "id": "cd180ec1-48da-4df9-9fc5-16c7077a56bc",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
+        "to": "pooji@gmail.com",
         "from": "hr@oklut.com",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:45:39.958Z",
-        "subject": "🏆 Stage Cleared: You passed HR (Selected Position) — OKLUT"
-      },
-      "created_at": "2026-12-01T12:45:42.209582+00:00"
-    },
-    {
-      "id": "88c41e29-c22f-4fd8-ac37-f440fb163747",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-6LBYQQ",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:45:25.868Z",
-        "subject": "OKLUT Interview Scheduled - HR (SAP Ariba SLP Techno-Functional Consultant)"
-      },
-      "created_at": "2026-12-01T12:45:28.125807+00:00"
-    },
-    {
-      "id": "3e246b71-2d22-496e-a006-4ae7a0804b13",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-6LBYQQ",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:44:55.249Z",
-        "subject": "🏆 Stage Cleared: You passed Technical (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
-      },
-      "created_at": "2026-12-01T12:44:57.525072+00:00"
-    },
-    {
-      "id": "ef30e8a6-f8f7-4152-b99d-1cb7f4e40bb9",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:44:53.773Z",
+        "sent_at": "2026-12-02T04:27:26.941Z",
         "subject": "🏆 Stage Cleared: You passed Technical (Selected Position) — OKLUT"
       },
-      "created_at": "2026-12-01T12:44:56.047118+00:00"
+      "created_at": "2026-12-02T04:27:27.05417+00:00"
     },
     {
-      "id": "759a10d7-4d43-437c-beb7-6414037eece4",
+      "id": "89632aa4-59c9-4309-b198-8f3b42e9830e",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "goudasuryani@gmail.com",
+        "to": "pooji@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-6LBYQQ",
+        "refId": "CAND-HQTQJZ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:44:40.522Z",
-        "subject": "🏆 Stage Cleared: You passed Screening (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
+        "sent_at": "2026-12-02T04:27:23.331Z",
+        "subject": "🏆 Stage Cleared: You passed HR (Java Developer) — OKLUT"
       },
-      "created_at": "2026-12-01T12:44:42.771714+00:00"
+      "created_at": "2026-12-02T04:27:24.021454+00:00"
     },
     {
-      "id": "181431d8-c4a7-461c-aeae-988ac8478762",
+      "id": "f6e038d7-b2ca-4478-8b6c-85ee2e7dc632",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "goudasuryani@gmail.com",
+        "to": "pooji@gmail.com",
         "from": "hr@oklut.com",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:44:39.144Z",
-        "subject": "🏆 Stage Cleared: You passed Screening (Selected Position) — OKLUT"
+        "sent_at": "2026-12-02T04:27:21.611Z",
+        "subject": "🏆 Stage Cleared: You passed HR (Selected Position) — OKLUT"
       },
-      "created_at": "2026-12-01T12:44:41.417567+00:00"
+      "created_at": "2026-12-02T04:27:21.716002+00:00"
     },
     {
-      "id": "7312fe60-884a-4010-ae9e-5fb5aed79cb8",
+      "id": "62f986f3-8933-4145-bbc0-d5cffc5f1f4b",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "goudasuryani@gmail.com",
+        "to": "pooji@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-6LBYQQ",
+        "refId": "CAND-HQTQJZ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:43:41.662Z",
-        "subject": "OKLUT Interview Scheduled - Technical (SAP Ariba SLP Techno-Functional Consultant)"
+        "sent_at": "2026-12-02T04:27:08.589Z",
+        "subject": "OKLUT Interview Scheduled - HR (Java Developer)"
       },
-      "created_at": "2026-12-01T12:43:43.930482+00:00"
+      "created_at": "2026-12-02T04:27:08.728982+00:00"
     },
     {
-      "id": "65f28b27-5e0f-4e63-8afb-a7899b78ccaf",
+      "id": "1ad2049e-6755-4dbc-877a-08a216f80df1",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "goudasuryani@gmail.com",
+        "to": "pooji@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-6LBYQQ",
+        "refId": "CAND-HQTQJZ",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-01T12:42:36.677Z",
-        "subject": "OKLUT Interview Scheduled - Screening (SAP Ariba SLP Techno-Functional Consultant)"
+        "sent_at": "2026-12-02T04:26:31.620Z",
+        "subject": "OKLUT Interview Scheduled - Technical (Java Developer)"
       },
-      "created_at": "2026-12-01T12:42:38.971378+00:00"
+      "created_at": "2026-12-02T04:26:31.733403+00:00"
+    },
+    {
+      "id": "c28ffac9-1962-43b2-9171-3a38fe411110",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "pooji@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-HQTQJZ",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-02T04:26:13.016Z",
+        "subject": "🏆 Stage Cleared: You passed Screening (Java Developer) — OKLUT"
+      },
+      "created_at": "2026-12-02T04:26:13.182078+00:00"
+    },
+    {
+      "id": "ab39b6fc-96c5-4fe7-b867-54dc994868b8",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "pooji@gmail.com",
+        "from": "hr@oklut.com",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-02T04:26:11.870Z",
+        "subject": "🏆 Stage Cleared: You passed Screening (Java Developer) — OKLUT"
+      },
+      "created_at": "2026-12-02T04:26:11.965912+00:00"
+    },
+    {
+      "id": "c5a66584-e49a-45c0-b448-fafe97bb88ff",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "pooji@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-HQTQJZ",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-02T04:25:59.975Z",
+        "subject": "OKLUT Recruitment - Profile Shortlisted for Java Developer"
+      },
+      "created_at": "2026-12-02T04:26:00.090736+00:00"
+    },
+    {
+      "id": "3f471f37-8e1a-4c9c-bd7d-a1d8a708260b",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "pooji@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-HQTQJZ",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-02T04:25:59.811Z",
+        "subject": "OKLUT Recruitment - Profile Shortlisted for Java Developer"
+      },
+      "created_at": "2026-12-02T04:25:59.910455+00:00"
     }
   ]
 }

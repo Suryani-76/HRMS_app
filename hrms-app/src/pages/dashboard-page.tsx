@@ -87,7 +87,7 @@ function AnnouncementsCard() {
             {recentAnnouncements.map((a) => (
               <div key={a.id} className="rounded-lg border p-3 bg-card hover:bg-muted/30 transition-colors">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-slate-900 truncate">{a.title}</p>
+                  <p className="text-sm font-semibold text-foreground truncate">{a.title}</p>
                   <Badge variant="secondary" className="shrink-0 text-[10px]">
                     {timeAgo(a.published_at)}
                   </Badge>
@@ -108,11 +108,11 @@ function AnnouncementsCard() {
 }
 
 function UpcomingHolidaysCard() {
-  const currentYear = new Date().getFullYear()
-  const { data: holidays = [], isLoading } = useHolidays(currentYear)
+  const { data: holidays = [], isLoading } = useHolidays()
 
   const upcomingHolidays = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10)
+    const now = new Date()
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     const future = holidays.filter((h) => h.date >= todayStr)
     return (future.length > 0 ? future : holidays).slice(0, 4)
   }, [holidays])
@@ -151,7 +151,7 @@ function UpcomingHolidaysCard() {
                       <span className="text-xs font-bold leading-none mt-0.5">{format(hDate, 'd')}</span>
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-slate-900">{h.name}</p>
+                      <p className="truncate text-sm font-medium text-foreground">{h.name}</p>
                       <p className="truncate text-xs text-muted-foreground">
                         {format(hDate, 'EEEE')} {today ? '· Today' : ''}
                       </p>
@@ -214,7 +214,7 @@ function ScheduledMeetingsCard() {
                       <Building2 className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-slate-900">{b.title}</p>
+                      <p className="truncate text-sm font-medium text-foreground">{b.title}</p>
                       <p className="truncate text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
                         <Clock className="h-3 w-3 inline shrink-0" />
                         {isSameDay(startDate, endDate)
@@ -277,7 +277,7 @@ function SubmittedPerformanceReviewsCard({ reviews }: { reviews: SubmittedReview
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-semibold text-slate-900 truncate">{r.employeeName}</p>
+                      <p className="text-sm font-semibold text-foreground truncate">{r.employeeName}</p>
                       <Badge variant="outline" className="text-[10px] font-mono py-0">
                         {r.employeeCode}
                       </Badge>
@@ -651,7 +651,7 @@ export default function DashboardPage() {
         title={`${greeting} 👋`}
         description="Here's what's happening across the organization today."
         actions={
-          <Button asChild variant="outline" size="sm" className="gap-2 shadow-xs border-amber-200/80 bg-amber-50/50 hover:bg-amber-100/60 text-amber-900">
+          <Button asChild variant="outline" size="sm" className="gap-2 shadow-xs border-amber-200/80 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 hover:bg-amber-100/60 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-200">
             <Link to="/complaints">
               <MessageSquareWarning className="h-4 w-4 text-amber-600" />
               Complaint Box

@@ -60,7 +60,10 @@ import { useAuth } from '@/features/auth/auth-context'
 import { formatDateTime } from '@/lib/format'
 import {
   PROJECT_DOC_TYPES,
-  GENERAL_DOC_TYPES,
+  GENERAL_DOC_NAMES,
+  DOCUMENT_FORMAT_TYPES,
+  isVideoFile,
+  detectDocumentFormatFromFile,
   groupDocumentsByProject,
   filterProjectGroups,
   type ProjectDocumentGroup,
@@ -407,18 +410,25 @@ function UploadDialog({
   }, [open, defaultEmployeeId, defaultProjectId])
 
   const selectedProject = projects.find((p) => p.id === projectId)
-  const docTypes = isProjectMode ? PROJECT_DOC_TYPES : GENERAL_DOC_TYPES
+  const docTypes = isProjectMode ? PROJECT_DOC_TYPES : DOCUMENT_FORMAT_TYPES
+  const docNameOptions = isProjectMode ? PROJECT_DOC_TYPES : GENERAL_DOC_NAMES
+  const [namePreset, setNamePreset] = useState('')
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name.trim()) { toast.error('Please enter a document name.'); return }
+    const resolvedName = (name.trim() || namePreset).trim()
+    if (!resolvedName) { toast.error('Please enter or select a document name.'); return }
     if (!ownerId) { toast.error('Please select an employee.'); return }
     if (!file) { toast.error('Please select a file to upload.'); return }
+    if (isVideoFile(file)) {
+      toast.error('Video files are not allowed. Please upload PDF, Image, Word, or Excel files.')
+      return
+    }
 
     await onSubmit({
       employee_id: ownerId,
-      name: name.trim(),
-      doc_type: docType || undefined!,
+      name: resolvedName,
+      doc_type: docType || detectDocumentFormatFromFile(file.name) || undefined!,
       file,
       project_id: selectedProject?.id ?? (defaultProjectId || undefined),
       project_code: selectedProject?.project_code ?? (defaultProjectCode || undefined),
@@ -464,24 +474,49 @@ function UploadDialog({
           {/* Document name */}
           <div className="space-y-2">
             <Label htmlFor="upload-doc-name">Document Name *</Label>
+            <Select
+              value={namePreset || '__custom__'}
+              onValueChange={(v) => {
+                if (v === '__custom__') {
+                  setNamePreset('')
+                  setName('')
+                } else {
+                  setNamePreset(v)
+                  setName(v)
+                }
+              }}
+            >
+              <SelectTrigger id="upload-doc-name-preset">
+                <SelectValue placeholder="Choose document name or enter custom" />
+              </SelectTrigger>
+              <SelectContent>
+                {docNameOptions.map((opt) => (
+                  <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+                ))}
+                <SelectItem value="__custom__">Custom Document Name...</SelectItem>
+              </SelectContent>
+            </Select>
             <Input
               id="upload-doc-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={isProjectMode ? 'e.g. Sprint 3 Deliverable' : 'e.g. Offer Letter'}
+              onChange={(e) => {
+                setName(e.target.value)
+                if (namePreset && e.target.value !== namePreset) setNamePreset('')
+              }}
+              placeholder={isProjectMode ? 'e.g. Sprint 3 Deliverable' : 'e.g. Offer Letter, Resume, ID Proof'}
               required
             />
           </div>
 
-          {/* Doc type */}
+          {/* Doc type (File Format) */}
           <div className="space-y-2">
-            <Label>Document Type</Label>
+            <Label>Document Type (File Format)</Label>
             <Select value={docType || '__none__'} onValueChange={(v) => setDocType(v === '__none__' ? '' : v)}>
               <SelectTrigger id="upload-doc-type">
-                <SelectValue placeholder="Select type" />
+                <SelectValue placeholder="Select format (PDF, JPG, PNG, Word...)" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">— Select type —</SelectItem>
+                <SelectItem value="__none__">— Select file format —</SelectItem>
                 {docTypes.map((t) => (
                   <SelectItem key={t} value={t}>{t}</SelectItem>
                 ))}
@@ -511,12 +546,26 @@ function UploadDialog({
 
           {/* File */}
           <div className="space-y-2">
-            <Label htmlFor="upload-file-input">File *</Label>
+            <Label htmlFor="upload-file-input">File * <span className="text-xs text-muted-foreground font-normal">(PDF, Images, Word, Excel — video files blocked)</span></Label>
             <Input
               id="upload-file-input"
               type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt"
               required
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const picked = e.target.files?.[0] ?? null
+                if (picked && isVideoFile(picked)) {
+                  toast.error('Video files are not allowed. Please upload PDF, Image, Word, or Excel files.')
+                  e.target.value = ''
+                  setFile(null)
+                  return
+                }
+                setFile(picked)
+                if (picked && !isProjectMode) {
+                  const fmt = detectDocumentFormatFromFile(picked.name)
+                  if (fmt) setDocType(fmt)
+                }
+              }}
               className="cursor-pointer"
             />
             {file && (

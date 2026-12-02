@@ -242,17 +242,25 @@ function PayrollReport() {
   const [period, setPeriod] = useState(currentPayPeriod())
   const { data: payroll = [], isLoading } = usePayroll(period)
 
-  const rows = payroll.map((p) => ({
-    name: `${p.employee?.first_name ?? ''} ${p.employee?.last_name ?? ''}`,
-    code: p.employee?.employee_code ?? '',
-    basic: p.basic_salary,
-    hra: p.hra,
-    allowances: p.allowances,
-    bonus: p.bonus,
-    deductions: p.deductions + p.tax + p.provident_fund,
-    net: p.net_salary,
-    status: p.status ?? 'draft',
-  }))
+  const rows = payroll.map((p) => {
+    const basic = Number(p.basic_salary) || 0
+    const hra = Number(p.hra) || 0
+    const allowances = Number(p.allowances) || 0
+    const bonus = Number(p.bonus) || 0
+    const deductions = Number(p.deductions || 0) + Number(p.tax || 0) + Number(p.provident_fund || 0)
+    const net = Number(p.net_salary) || 0
+    return {
+      name: `${p.employee?.first_name ?? ''} ${p.employee?.last_name ?? ''}`,
+      code: p.employee?.employee_code ?? '',
+      basic,
+      hra,
+      allowances,
+      bonus,
+      deductions,
+      net,
+      status: p.status ?? 'draft',
+    }
+  })
 
   const columns: ExportColumn[] = [
     { header: 'Name', accessor: (r) => r.name as string },

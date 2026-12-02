@@ -70,17 +70,77 @@ export async function fetchPayroll(period?: string) {
     .order('created_at', { ascending: false })
   if (period) query = query.eq('pay_period', period)
   const { data, error } = await query
+  let rows: Payroll[] = []
   if (error) {
     let fallbackQuery = supabase
       .from('payroll')
-      .select('*, employee:employees(first_name, last_name, employee_code, department:departments!department_id(name))')
+      .select('*, employee:employees(first_name, last_name, employee_code, basic_salary, hra, allowances, bonus, department:departments!department_id(name))')
       .order('created_at', { ascending: false })
     if (period) fallbackQuery = fallbackQuery.eq('pay_period', period)
     const res = await fallbackQuery
     if (res.error) throw res.error
-    return (res.data ?? []) as Payroll[]
+    rows = (res.data ?? []) as Payroll[]
+  } else {
+    rows = (data ?? []) as Payroll[]
   }
-  return (data ?? []) as Payroll[]
+
+  // Enrich payroll rows whose stored amounts are all 0 from payroll_profiles / employees salary structure
+  const hasZeroRows = rows.some(
+    (r) =>
+      Number(r.basic_salary || 0) === 0 &&
+      Number(r.hra || 0) === 0 &&
+      Number(r.allowances || 0) === 0 &&
+      Number(r.net_salary || 0) === 0
+  )
+
+  if (hasZeroRows) {
+    try {
+      const { data: profiles } = await supabase.from('payroll_profiles').select('*')
+      const profileMap = new Map<string, any>((profiles ?? []).map((p: any) => [p.employee_id, p]))
+
+      rows = rows.map((r) => {
+        const storedZero =
+          Number(r.basic_salary || 0) === 0 &&
+          Number(r.hra || 0) === 0 &&
+          Number(r.allowances || 0) === 0 &&
+          Number(r.net_salary || 0) === 0
+        if (!storedZero) return r
+
+        const prof = profileMap.get(r.employee_id)
+        const emp = r.employee as any
+        const basic = Number(prof?.basic_salary || emp?.basic_salary || 0)
+        const hra = Number(prof?.hra || emp?.hra || 0)
+        const allowances = Number(prof?.allowances || emp?.allowances || 0)
+        const bonus = Number(prof?.bonus || emp?.bonus || 0)
+        const gross = basic + hra + allowances + bonus
+
+        if (gross <= 0) return r
+
+        const totalDays = Number(r.total_days) || 30
+        const presentDays = Number(r.present_days) || totalDays
+        const pfPct = Number(prof?.pf_percent ?? 12)
+        const taxPct = Number(prof?.tax_percent ?? 5)
+        const pf = Number((((basic + hra) * pfPct) / 100).toFixed(2))
+        const tax = Number(((gross * taxPct) / 100).toFixed(2))
+        const ded = Number(r.deductions) || 0
+        const net = Math.max(0, Number((gross - ded - pf - tax).toFixed(2)))
+
+        return {
+          ...r,
+          basic_salary: basic,
+          hra,
+          allowances,
+          bonus,
+          provident_fund: Number(r.provident_fund) || pf,
+          tax: Number(r.tax) || tax,
+          net_salary: net,
+          present_days: presentDays,
+        }
+      })
+    } catch {}
+  }
+
+  return rows
 }
 
 export async function generatePayroll(period: string) {
@@ -109,7 +169,10 @@ export async function generatePayroll(period: string) {
     const presentDays = empAttendance.filter((a) => a.status === 'present' || a.status === 'late').length
     const empLeave = (leave ?? []).filter((l) => l.employee_id === p.employee_id)
     const unpaidDays = empLeave
-      .filter((l) => !(l.leave_type?.[0]?.is_paid))
+      .filter((l) => {
+        const lt = Array.isArray(l.leave_type) ? l.leave_type[0] : (l.leave_type as any)
+        return lt && lt.is_paid === false
+      })
       .reduce((s, l) => s + (Number(l.days) || 0), 0)
 
     const basic = Number(p.basic_salary) || 0
@@ -274,6 +337,7 @@ export async function fetchTasks(options?: { status?: string; assigneeId?: strin
     .from('tasks')
     .select(`
       *,
+      department:departments!department_id(id, name),
       assignee:employees!assignee_id(id, first_name, last_name, employee_code, department:departments!department_id(name)),
       assigner:employees!assigner_id(id, first_name, last_name, employee_code)
     `)
@@ -285,27 +349,30 @@ export async function fetchTasks(options?: { status?: string; assigneeId?: strin
   if (error) {
     const { data: fallback } = await supabase
       .from('tasks')
-      .select('*, assignee:employees!assignee_id(id, first_name, last_name, employee_code), assigner:employees!assigner_id(id, first_name, last_name)')
+      .select('*, assignee:employees!assignee_id(id, first_name, last_name, employee_code, department:departments!department_id(name)), assigner:employees!assigner_id(id, first_name, last_name)')
       .order('created_at', { ascending: false })
     tasks = (fallback ?? []) as Task[]
   } else {
     tasks = (data ?? []) as Task[]
   }
 
-  // Enrich tasks with team_lead_id, member_ids, and project_code from metadata
-  return tasks.map((t) => {
-    if (t.department_sector && t.department_sector.startsWith('{')) {
+  // Enrich tasks with team_lead_id, member_ids, project_code, and department sector name from metadata
+  return tasks.map((t: any) => {
+    if (t.department_sector && typeof t.department_sector === 'string' && t.department_sector.startsWith('{')) {
       try {
         const meta = JSON.parse(t.department_sector)
         if (meta.lead) t.team_lead_id = meta.lead
         if (meta.members) t.member_ids = meta.members
         if (meta.prj && !t.project_id) t.project_id = meta.prj
         if (meta.code) t.project_code = meta.code
+        if (meta.sector && !t.department?.name) {
+          t.department_sector_name = meta.sector
+        }
       } catch {
         // ignore
       }
     }
-    return t
+    return t as Task
   })
 }
 
@@ -578,12 +645,16 @@ export async function deleteAnnouncement(id: string) {
 }
 
 // ---------- Notifications ----------
-export async function fetchNotifications(limit = 30) {
+export async function fetchNotifications(
+  limitOrOptions: number | { limit?: number; roleName?: string; userId?: string; employeeId?: string } = 30
+) {
+  const opts = typeof limitOrOptions === 'number' ? { limit: limitOrOptions } : limitOrOptions
+  const limit = opts.limit ?? 30
   const { data: session } = await supabase.auth.getSession()
-  let uid = session.session?.user?.id ?? null
+  let uid = opts.userId ?? session.session?.user?.id ?? null
   let userEmail = session.session?.user?.email?.toLowerCase().trim() ?? null
-  let employeeId: string | null = null
-  let roleName = ''
+  let employeeId: string | null = opts.employeeId ?? null
+  let roleName = (opts.roleName || '').toUpperCase()
 
   // Fallback for simulated or local admin session
   if (!uid) {
@@ -620,8 +691,19 @@ export async function fetchNotifications(limit = 30) {
         if (!employeeId && profile.employee_id) {
           employeeId = profile.employee_id
         }
-        if (!roleName && (profile as any)?.role?.name) {
-          roleName = String((profile as any).role.name).toUpperCase()
+        if (!roleName && (profile as any)?.role) {
+          const roleVal = Array.isArray((profile as any).role) ? (profile as any).role[0] : (profile as any).role
+          if (roleVal?.name) {
+            roleName = String(roleVal.name).toUpperCase()
+          }
+        }
+      }
+
+      if (!roleName && userEmail) {
+        if (userEmail === 'ceo@oklut.com' || userEmail === 'hr@oklut.in' || userEmail.startsWith('admin@')) {
+          roleName = 'ADMIN'
+        } else if (userEmail === 'hr@oklut.com' || userEmail.startsWith('hr@')) {
+          roleName = 'HR'
         }
       }
 
@@ -744,16 +826,17 @@ export async function fetchNotifications(limit = 30) {
       }
     }
 
-    // 4. Leave Request applied notifications (for approval):
+    // 4. Leave Request & Meeting Hall approval notifications:
     // - Visible ONLY to HR and Admin
-    // - Regular employees must NEVER see it
-    if (titleLower.includes('new leave request')) {
+    // - Regular employees must NEVER see them
+    if (titleLower.includes('new leave request') || titleLower.includes('meeting hall booking request')) {
       if (roleName !== 'ADMIN' && roleName !== 'HR') {
         return false
       }
       if (roleName === 'HR') {
         return notifUserId === currentUid || !notifUserId
       }
+      return true
     }
 
     // 5. Broadcast notifications (both user_id and employee_id are null):
@@ -765,6 +848,8 @@ export async function fetchNotifications(limit = 30) {
       const isGeneralBroadcast =
         titleLower.includes('announcement') ||
         titleLower.includes('holiday') ||
+        titleLower.includes('meeting hall booked') ||
+        titleLower.includes('new job opening') ||
         (n.link && (n.link.startsWith('/announcements') || n.link.startsWith('/holidays')))
 
       if (!isGeneralBroadcast) {

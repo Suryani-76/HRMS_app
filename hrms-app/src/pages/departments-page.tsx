@@ -56,6 +56,7 @@ export default function DepartmentsPage() {
   const [desigName, setDesigName] = useState('')
   const [desigDept, setDesigDept] = useState('')
   const [desigLevel, setDesigLevel] = useState('1')
+  const [activeTab, setActiveTab] = useState<'departments' | 'designations'>('departments')
 
   const createDept = useCreateDepartment()
   const updateDept = useUpdateDepartment()
@@ -112,10 +113,16 @@ export default function DepartmentsPage() {
         actions={
           isManager ? (
             <>
-              <Button variant="outline" onClick={() => openDesigDialog()}>
+              <Button
+                variant={activeTab === 'designations' ? 'default' : 'outline'}
+                onClick={() => openDesigDialog()}
+              >
                 <Plus className="mr-2 h-4 w-4" /> Designation
               </Button>
-              <Button onClick={() => openDeptDialog()}>
+              <Button
+                variant={activeTab === 'departments' ? 'default' : 'outline'}
+                onClick={() => openDeptDialog()}
+              >
                 <Plus className="mr-2 h-4 w-4" /> Department
               </Button>
             </>
@@ -123,7 +130,7 @@ export default function DepartmentsPage() {
         }
       />
 
-      <Tabs defaultValue="departments">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'departments' | 'designations')}>
         <TabsList>
           <TabsTrigger value="departments">Departments ({departments.length})</TabsTrigger>
           <TabsTrigger value="designations">Designations ({designations.length})</TabsTrigger>

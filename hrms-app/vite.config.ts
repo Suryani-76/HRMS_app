@@ -8,7 +8,7 @@ import {
   generateJobCode,
   generateReferralCode,
   generateJobOpeningBroadcastHtml,
-} from './src/lib/api/job-broadcast-template'
+} from './src/lib/api/job-broadcast-template.ts'
 
 const FALLBACK_EMPLOYEES = [
   { name: 'Rahul Sharma', email: 'rahul.sharma@oklut.com' },
@@ -167,7 +167,7 @@ function smtpDevPlugin(): Plugin {
     }
 
     try {
-      fs.writeFileSync(path.resolve(__dirname, 'smtp-test-result.json'), JSON.stringify(result, null, 2))
+      fs.writeFileSync(path.resolve(import.meta.dirname, 'smtp-test-result.json'), JSON.stringify(result, null, 2))
       console.log(`[Vite-SMTP] Test finished: ${result.success ? '✅ SUCCESS' : '❌ FAILED'} (${result.error || result.authResponse}) - Written to smtp-test-result.json`)
     } catch (fsErr: any) {
       console.error('[Vite-SMTP] Failed to write smtp-test-result.json:', fsErr?.message)
@@ -456,14 +456,14 @@ function smtpDevPlugin(): Plugin {
   function runGitPush(): any {
     const gitResult: any = {
       timestamp: new Date().toISOString(),
-      repoDir: path.resolve(__dirname, '..'),
+      repoDir: path.resolve(import.meta.dirname, '..'),
       steps: [],
       success: false,
       error: null,
     }
 
-    const repoDir = path.resolve(__dirname, '..')
-    const appDir = path.resolve(__dirname)
+    const repoDir = path.resolve(import.meta.dirname, '..')
+    const appDir = path.resolve(import.meta.dirname)
 
     try {
       // 0. Remove stale git index.lock if present
@@ -481,7 +481,7 @@ function smtpDevPlugin(): Plugin {
         const stderr = tscErr?.stderr?.toString() || ''
         const tscOutput = (stdout + '\n' + stderr).trim() || tscErr?.message
         gitResult.steps.push({ step: 'tsc -b check failed', output: tscOutput })
-        fs.writeFileSync(path.resolve(__dirname, 'tsc-error.txt'), tscOutput)
+        fs.writeFileSync(path.resolve(import.meta.dirname, 'tsc-error.txt'), tscOutput)
         console.error('[Vite-Git] TypeScript build check failed:', tscOutput)
         throw new Error(`TypeScript check failed:\n${tscOutput}`)
       }
@@ -519,7 +519,7 @@ function smtpDevPlugin(): Plugin {
       }
 
       // 5. Also push outer workspace repository if present
-      const outerRepoDir = path.resolve(__dirname, '../..')
+      const outerRepoDir = path.resolve(import.meta.dirname, '../..')
       if (fs.existsSync(path.resolve(outerRepoDir, '.git'))) {
         try {
           const outerLock = path.resolve(outerRepoDir, '.git/index.lock')
@@ -558,7 +558,7 @@ function smtpDevPlugin(): Plugin {
     }
 
     try {
-      fs.writeFileSync(path.resolve(__dirname, 'git-push-result.json'), JSON.stringify(gitResult, null, 2))
+      fs.writeFileSync(path.resolve(import.meta.dirname, 'git-push-result.json'), JSON.stringify(gitResult, null, 2))
       console.log(`[Vite-Git] Push finished: ${gitResult.success ? '✅ SUCCESS' : '❌ FAILED'}`)
     } catch (fsErr: any) {
       console.error('[Vite-Git] Failed to write git-push-result.json:', fsErr?.message)
@@ -616,7 +616,7 @@ function smtpDevPlugin(): Plugin {
                 if (typeof mod?.executeAuditAndTriggers === 'function') {
                   await mod.executeAuditAndTriggers()
                 }
-                const reportPath = path.resolve(__dirname, 'scripts/smtp-audit-test-report.json')
+                const reportPath = path.resolve(import.meta.dirname, 'scripts/smtp-audit-test-report.json')
                 const reportData = fs.existsSync(reportPath) ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : { status: 'completed' }
                 res.setHeader('Content-Type', 'application/json')
                 res.end(JSON.stringify(reportData, null, 2))
@@ -968,7 +968,7 @@ export default defineConfig({
   base: '/',
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   server: {
@@ -983,7 +983,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
     coverage: {
       provider: 'v8',

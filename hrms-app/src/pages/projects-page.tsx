@@ -826,11 +826,11 @@ export default function ProjectsPage() {
               }}
               className="w-full lg:w-auto"
             >
-              <TabsList className="inline-flex h-auto w-full flex-wrap items-center justify-start gap-1 p-1 lg:w-auto">
-                <TabsTrigger value="all" className="px-3 py-1.5">{isHROrAdmin ? 'All Projects' : 'All My Projects'}</TabsTrigger>
-                <TabsTrigger value="active" className="px-3 py-1.5">Active</TabsTrigger>
-                <TabsTrigger value="attention" className="px-3 py-1.5">Needs Attention</TabsTrigger>
-                <TabsTrigger value="my-projects" className="px-3 py-1.5">{isHROrAdmin ? 'My Projects' : 'Lead / Head Role'}</TabsTrigger>
+              <TabsList className="grid grid-cols-4 w-full lg:w-auto">
+                <TabsTrigger value="all">{isHROrAdmin ? 'All Projects' : 'All My Projects'}</TabsTrigger>
+                <TabsTrigger value="active">Active</TabsTrigger>
+                <TabsTrigger value="attention">Needs Attention</TabsTrigger>
+                <TabsTrigger value="my-projects">{isHROrAdmin ? 'My Projects' : 'Lead / Head Role'}</TabsTrigger>
               </TabsList>
             </Tabs>
 

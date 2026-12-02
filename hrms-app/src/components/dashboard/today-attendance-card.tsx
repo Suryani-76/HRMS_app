@@ -12,7 +12,6 @@ import {
   RefreshCw,
   ExternalLink,
   Layers,
-  KeyRound,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -155,9 +154,8 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
   const handleFaceVerified = async (result: FaceVerificationResult, verifiedLocation?: GeoLocationData | null) => {
     const locPayload = verifiedLocation || currentLocation || undefined
 
-    const isFallbackPin = Boolean(result.token?.startsWith('FALLBACK'))
     const biometricPayload = {
-      method: (isFallbackPin ? 'SECURE_FALLBACK_PIN' : 'FACE_ID') as 'FACE_ID' | 'SECURE_FALLBACK_PIN',
+      method: 'FACE_ID' as const,
       confidence: result.confidence,
       token: result.token,
       snapshotUrl: result.snapshotDataUrl,
@@ -178,24 +176,7 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
     }
   }
 
-  const checkInMethod = useMemo(() => {
-    const notes = record?.notes || ''
-    if (record?.verification_method === 'SECURE_FALLBACK_PIN') return 'PIN' as const
-    const lastFallbackIdx = Math.max(notes.lastIndexOf('Fallback PIN In'), notes.lastIndexOf('FALLBACK-PIN'))
-    const lastFaceIdx = notes.lastIndexOf('Face ID In')
-    if (lastFallbackIdx !== -1 && lastFallbackIdx >= lastFaceIdx) return 'PIN' as const
-    if (record?.verification_method === 'FACE_ID' || notes.includes('Face ID')) return 'FACE' as const
-    return null
-  }, [record?.verification_method, record?.notes])
-
-  const checkOutMethod = useMemo(() => {
-    const notes = record?.notes || ''
-    const lastFallbackOutIdx = Math.max(notes.lastIndexOf('Fallback PIN Out'), notes.lastIndexOf('FALLBACK-PIN'))
-    const lastFaceOutIdx = notes.lastIndexOf('Face ID Out')
-    if (lastFallbackOutIdx !== -1 && lastFallbackOutIdx >= lastFaceOutIdx) return 'PIN' as const
-    if (notes.includes('Face ID Out') || (checkInMethod === 'FACE' && notes.includes('Face ID'))) return 'FACE' as const
-    return checkInMethod
-  }, [record?.notes, checkInMethod])
+  const faceVerifiedNotes = record?.notes?.includes('Face ID')
   const punchLocation = parseGpsFromNotes(record?.notes)
 
   const handleOpenLocationDialog = (loc: any) => {
@@ -299,12 +280,7 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
                     {sessions.length > 1 && isOnShift ? `Current Check-in` : `Check-in`}
                   </p>
                   <p className="mt-1 text-lg font-semibold">{formatTime(record?.check_in)}</p>
-                  {checkInMethod === 'PIN' && record?.check_in && (
-                    <div className="mt-1 flex items-center justify-center gap-0.5 text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
-                      <KeyRound className="h-3 w-3" /> PIN Verified
-                    </div>
-                  )}
-                  {checkInMethod === 'FACE' && record?.check_in && (
+                  {faceVerifiedNotes && record?.check_in && (
                     <div className="mt-1 flex items-center justify-center gap-0.5 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
                       <ShieldCheck className="h-3 w-3" /> Face Matched
                     </div>
@@ -326,12 +302,7 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
                       '—'
                     )}
                   </p>
-                  {checkOutMethod === 'PIN' && isCheckedOut && record?.check_out && (
-                    <div className="mt-1 flex items-center justify-center gap-0.5 text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
-                      <KeyRound className="h-3 w-3" /> PIN Verified
-                    </div>
-                  )}
-                  {checkOutMethod === 'FACE' && isCheckedOut && record?.check_out && (
+                  {faceVerifiedNotes && isCheckedOut && record?.check_out && (
                     <div className="mt-1 flex items-center justify-center gap-0.5 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
                       <ShieldCheck className="h-3 w-3" /> Face Matched
                     </div>

@@ -519,12 +519,13 @@ export function PerformanceAssessmentSheet() {
                 placeholder="Search candidate by name or code..."
                 className="w-72 h-9 text-xs"
                 renderLabel={(emp) => {
-                  const sec = getEmployeeCategory(emp)
+                  const sec = emp.id === activeEmployee?.id ? track : getEmployeeCategory(emp)
                   const sub = allSubmissions.find((s) => s.employeeId === emp.id)
                   const tag = sec === 'IT' ? '[IT]' : '[Non-IT]'
-                  if (sub?.status === 'submitted') return `${tag} ⏱ ${sub.totalGoalsReached}/14 Checked`
-                  if (sub?.status === 'reviewed') return `${tag} ✓ Graded`
-                  return tag
+                  const empName = `${emp.first_name} ${emp.last_name}`.trim()
+                  if (sub?.status === 'submitted') return `${empName} ${tag} ⏱ ${sub.totalGoalsReached}/14 Checked`
+                  if (sub?.status === 'reviewed') return `${empName} ${tag} ✓ Graded`
+                  return `${empName} ${tag}`
                 }}
               />
             </div>

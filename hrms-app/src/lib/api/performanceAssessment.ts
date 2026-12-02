@@ -273,6 +273,14 @@ export const NON_IT_ASSESSMENT_TEMPLATE: Omit<AssessmentItem, 'goalReached'>[] =
   },
 ]
 
+function hasKeyword(text: string, keywords: string[]): boolean {
+  if (!text) return false
+  return keywords.some((kw) => {
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(text)
+  })
+}
+
 /**
  * Automatically classifies an employee or candidate into 'IT' or 'NON_IT'
  * based on their designation, role, department, and employee code.
@@ -283,58 +291,62 @@ export function getEmployeeCategory(employee: any): TrackType {
   const desigName = (
     (employee.designation?.name ||
       employee.designation?.title ||
-      employee.role ||
+      (typeof employee.designation === 'string' ? employee.designation : '') ||
       employee.title ||
       '') as string
   ).toLowerCase()
 
   const deptName = (employee.department?.name || '').toLowerCase()
   const deptCode = (employee.department?.code || '').toLowerCase()
-  const roleName = ((employee.role?.name || employee.role_id || '') as string).toLowerCase()
+  const roleName = ((typeof employee.role === 'string' ? employee.role : employee.role?.name) || employee.role_id || '').toLowerCase()
   const empCode = (employee.employee_code || '').toLowerCase()
 
-  // 1. Explicit IT keywords in designation
+  // 1. Explicit IT keywords in designation (word-boundary checked)
   const itDesigKeywords = [
     'software', 'developer', 'engineer', 'frontend', 'backend', 'full stack', 'fullstack',
-    'devops', 'cloud', 'qa', 'quality assurance', 'tester', 'test', 'architect', 'data engineer',
-    'data scientist', 'machine learning', 'ai engineer', 'cyber', 'security engineer', 'network',
-    'system admin', 'sysadmin', 'database', 'dba', 'programmer', 'coder', 'tech lead', 'technical',
-    'sap', 'salesforce', 'ui/ux', 'ui designer', 'ux designer', 'web developer', 'it support',
-    'solution architect', 'lead engineer', 'consultant', 'tech'
+    'devops', 'cloud', 'qa', 'quality assurance', 'tester', 'testing', 'test', 'architect',
+    'data engineer', 'data scientist', 'machine learning', 'ai engineer', 'cyber',
+    'security engineer', 'network', 'system admin', 'sysadmin', 'database', 'dba',
+    'programmer', 'coder', 'tech lead', 'technical', 'sap', 'salesforce', 'ui/ux',
+    'ui designer', 'ux designer', 'web developer', 'it support', 'it', 'solution architect',
+    'lead engineer', 'tech'
   ]
 
-  // 2. Explicit Non-IT keywords in designation
+  // 2. Explicit Non-IT keywords in designation (word-boundary checked)
   const nonItDesigKeywords = [
-    'hr', 'human resource', 'recruiter', 'talent', 'sales', 'business development', 'bde',
-    'marketing', 'content', 'copywriter', 'seo', 'finance', 'accountant', 'accounts',
-    'auditor', 'operations', 'admin', 'administrative', 'office manager', 'facility', 'legal',
+    'hr', 'human resource', 'human resources', 'recruiter', 'recruitment', 'talent',
+    'talent acquisition', 'sales', 'business development', 'bde', 'marketing', 'content',
+    'copywriter', 'seo', 'finance', 'accountant', 'accounts', 'auditor', 'operations',
+    'admin', 'administrator', 'administrative', 'office manager', 'facility', 'legal',
     'counselor', 'executive assistant', 'receptionist', 'customer care', 'customer service',
     'customer support', 'payroll', 'billing', 'financial', 'clerk', 'cashier'
   ]
 
-  // Priority 1: Check designation
-  if (itDesigKeywords.some((k) => desigName.includes(k))) return 'IT'
-  if (nonItDesigKeywords.some((k) => desigName.includes(k))) return 'NON_IT'
+  // Priority 1: Check designation / role title
+  if (hasKeyword(desigName, nonItDesigKeywords)) return 'NON_IT'
+  if (hasKeyword(desigName, itDesigKeywords)) return 'IT'
 
   // Priority 2: Check department
-  const itDeptKeywords = [
-    'tech', 'it', 'information technology', 'software', 'eng', 'engineering', 'development',
-    'dev', 'infra', 'infrastructure', 'cyber', 'security', 'rnd', 'r&d', 'data', 'qa', 'design'
-  ]
   const nonItDeptKeywords = [
-    'hr', 'human resource', 'sales', 'marketing', 'fin', 'finance', 'account', 'ops',
-    'operation', 'operations', 'admin', 'administration', 'legal', 'support', 'business'
+    'hr', 'human resource', 'human resources', 'recruitment', 'talent', 'sales',
+    'marketing', 'fin', 'finance', 'account', 'accounts', 'ops', 'operation',
+    'operations', 'admin', 'administration', 'legal', 'customer support', 'business'
+  ]
+  const itDeptKeywords = [
+    'tech', 'it', 'information technology', 'software', 'eng', 'engineering',
+    'development', 'dev', 'infra', 'infrastructure', 'cyber', 'security', 'rnd',
+    'r&d', 'data', 'qa', 'testing', 'design'
   ]
 
-  if (itDeptKeywords.some((k) => deptName.includes(k) || deptCode.includes(k))) return 'IT'
-  if (nonItDeptKeywords.some((k) => deptName.includes(k) || deptCode.includes(k))) return 'NON_IT'
+  if (hasKeyword(deptName, nonItDeptKeywords) || hasKeyword(deptCode, nonItDeptKeywords)) return 'NON_IT'
+  if (hasKeyword(deptName, itDeptKeywords) || hasKeyword(deptCode, itDeptKeywords)) return 'IT'
 
   // Priority 3: Employee code (e.g. OKL-TECH-..., OKL-ENG-..., OKL-SAL-..., OKL-HR-...)
-  if (empCode.includes('tech') || empCode.includes('eng') || empCode.includes('dev') || empCode.includes('it')) return 'IT'
-  if (empCode.includes('sal') || empCode.includes('hr') || empCode.includes('mkt') || empCode.includes('fin') || empCode.includes('ops')) return 'NON_IT'
+  if (hasKeyword(empCode, ['sal', 'hr', 'mkt', 'fin', 'ops', 'rec', 'adm'])) return 'NON_IT'
+  if (hasKeyword(empCode, ['tech', 'eng', 'dev', 'it', 'qa'])) return 'IT'
 
   // Priority 4: Role
-  if (roleName.includes('hr') || roleName.includes('recruiter')) return 'NON_IT'
+  if (hasKeyword(roleName, ['hr', 'recruiter', 'non-it', 'non it'])) return 'NON_IT'
 
   return 'IT'
 }

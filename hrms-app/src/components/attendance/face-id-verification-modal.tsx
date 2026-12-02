@@ -943,7 +943,7 @@ export function FaceIdVerificationModal({
                         onClick={() => setCurrentView('fallback_pin')}
                         className="text-slate-400 hover:text-white hover:underline flex items-center gap-1"
                       >
-                        <KeyRound className="h-3 w-3" /> Fallback PIN
+                        <KeyRound className="h-3 w-3" /> Fallback PIN (1234)
                       </button>
                     </div>
                   </div>
@@ -978,7 +978,7 @@ export function FaceIdVerificationModal({
                         onClick={() => setCurrentView('fallback_pin')}
                         className="text-slate-400 hover:text-white hover:underline flex items-center gap-1"
                       >
-                        <KeyRound className="h-3 w-3" /> Fallback PIN
+                        <KeyRound className="h-3 w-3" /> Fallback PIN (1234)
                       </button>
                     </div>
                   </div>
@@ -1031,18 +1031,17 @@ export function FaceIdVerificationModal({
                   Secondary Authentication Fallback
                 </div>
                 <p className="text-[11px] text-slate-400">
-                  Enter your 4-digit employee fallback PIN to complete attendance verification.
+                  Enter your 4-digit employee fallback PIN to complete attendance verification. (Default: 1234)
                 </p>
               </div>
 
               <div className="space-y-2">
                 <Input
                   type="password"
-                  inputMode="numeric"
-                  maxLength={4}
+                  maxLength={6}
                   placeholder="Enter 4-digit PIN"
                   value={fallbackPinInput}
-                  onChange={(e) => setFallbackPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  onChange={(e) => setFallbackPinInput(e.target.value)}
                   className="bg-slate-900 border-slate-800 text-center text-lg tracking-widest text-white focus:border-indigo-500"
                 />
                 {fallbackError && (

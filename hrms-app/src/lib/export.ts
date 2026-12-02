@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx'
+import writeXlsxFile, { type Cell, type SheetData } from 'write-excel-file/browser'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
@@ -7,14 +7,38 @@ export type ExportColumn = {
   accessor: (row: Record<string, unknown>) => string | number
 }
 
+function toExcelCellValue(val: unknown): Cell {
+  if (val === null || val === undefined) return ''
+  if (typeof val === 'number') return Number.isFinite(val) ? val : ''
+  if (typeof val === 'boolean' || typeof val === 'string') return val
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? '' : val
+  return String(val)
+}
+
+/**
+ * Builds header-formatted sheet data for `.xlsx` export.
+ */
+export function buildExportSheetData(columns: ExportColumn[], rows: Record<string, unknown>[]): SheetData {
+  const headerRow = columns.map((c) => ({ value: c.header, fontWeight: 'bold' as const }))
+  const bodyRows = rows.map((row) => columns.map((c) => toExcelCellValue(c.accessor(row))))
+  return [headerRow, ...bodyRows]
+}
+
 export function exportExcel(filename: string, columns: ExportColumn[], rows: Record<string, unknown>[]) {
-  const data = rows.map((row) =>
-    Object.fromEntries(columns.map((c) => [c.header, c.accessor(row)])),
-  )
-  const ws = XLSX.utils.json_to_sheet(data)
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'Data')
-  XLSX.writeFile(wb, `${filename}.xlsx`)
+  const sheetData = buildExportSheetData(columns, rows)
+  const colWidths = columns.map((c) => ({
+    width: Math.min(Math.max(c.header.length + 4, 12), 40),
+  }))
+
+  void writeXlsxFile(sheetData, {
+    sheet: 'Data',
+    columns: colWidths,
+    dateFormat: 'yyyy-mm-dd',
+  })
+    .toFile(`${filename}.xlsx`)
+    .catch((err) => {
+      console.error('Excel export failed:', err)
+    })
 }
 
 export function exportPdf(title: string, subtitle: string, columns: ExportColumn[], rows: Record<string, unknown>[], filename: string) {

@@ -623,6 +623,70 @@ export function getEmployeeAssessment(
   return newAssessment
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function safeUuid(val?: string | null): string | null {
+  if (!val || typeof val !== 'string') return null
+  return UUID_REGEX.test(val.trim()) ? val.trim() : null
+}
+
+async function persistAssessmentToSupabase(
+  assessment: EmployeeAssessment,
+  status: 'draft' | 'submitted' | 'reviewed',
+  metrics: ReturnType<typeof calculateAssessmentMetrics>,
+  extra: Record<string, any> = {}
+) {
+  const empUuid = safeUuid(assessment.employeeId)
+  if (!empUuid) return
+
+  const rowPayload: Record<string, any> = {
+    employee_id: empUuid,
+    employee_name: assessment.employeeName,
+    employee_code: assessment.employeeCode,
+    role: assessment.role,
+    department: assessment.department,
+    track: assessment.track,
+    review_period: assessment.reviewPeriod,
+    status,
+    items: assessment.items as any,
+    total_goals_reached: metrics.totalGoalsReached,
+    total_goals_count: metrics.totalGoalsCount,
+    overall_score: metrics.overallScore,
+    overall_percentage: metrics.overallPercentage,
+    performance_band: metrics.performanceBand,
+    updated_at: new Date().toISOString(),
+    ...extra,
+  }
+
+  // Only include id if it is a valid UUID; non-UUID composite keys break Postgres UUID columns
+  const validId = safeUuid(assessment.id)
+  if (validId) rowPayload.id = validId
+
+  if (rowPayload.reviewer_id !== undefined) {
+    rowPayload.reviewer_id = safeUuid(rowPayload.reviewer_id)
+  }
+
+  const { data: existingRow } = await supabase
+    .from('employee_assessments')
+    .select('id')
+    .eq('employee_id', empUuid)
+    .eq('review_period', assessment.reviewPeriod)
+    .maybeSingle()
+
+  if (existingRow?.id) {
+    const { id: _ignored, ...updateFields } = rowPayload
+    const { error } = await supabase
+      .from('employee_assessments')
+      .update(updateFields)
+      .eq('id', existingRow.id)
+    if (error) console.warn('Supabase employee_assessments update notice:', error.message)
+  } else {
+    const { error } = await supabase
+      .from('employee_assessments')
+      .upsert(rowPayload, { onConflict: 'employee_id,review_period' })
+    if (error) console.warn('Supabase employee_assessments upsert notice:', error.message)
+  }
+}
+
 export async function fetchEmployeeAssessmentRemote(
   employeeId: string,
   track: TrackType = 'IT',
@@ -632,9 +696,11 @@ export async function fetchEmployeeAssessmentRemote(
   const key = buildAssessmentId(employeeId, track, period)
   const store = getStoredAssessments()
 
+  let remoteAssessment: EmployeeAssessment | null = null
+
   // 1. Try Supabase remote table first
   try {
-    if (employeeId) {
+    if (safeUuid(employeeId)) {
       const { data, error } = await supabase
         .from('employee_assessments')
         .select('*')
@@ -643,22 +709,71 @@ export async function fetchEmployeeAssessmentRemote(
         .maybeSingle()
 
       if (!error && data && data.items && Array.isArray(data.items) && data.items.length > 0) {
-        const remote = mapDbToAssessment(data, key)
-        store[key] = remote
-        persistAssessments(store)
-        return remote
+        remoteAssessment = mapDbToAssessment(data, key)
       }
     }
   } catch (err) {
     console.warn('Failed to fetch remote assessment from Supabase:', err)
   }
 
-  // 2. Return local storage if present
-  if (store[key]) {
-    return store[key]
+  // 2. Merge with local store if local has reviewed grading that remote missed (e.g. legacy UUID error)
+  const localCopy = store[key]
+  let resolved = remoteAssessment || localCopy || null
+  if (remoteAssessment && localCopy && localCopy.status === 'reviewed' && remoteAssessment.status !== 'reviewed') {
+    resolved = localCopy
   }
 
-  // 3. Fallback to template or sample
+  // 3. Also sync with performance_reviews in Supabase if HR submitted an acknowledged review there
+  try {
+    if (safeUuid(employeeId)) {
+      const { data: revData } = await supabase
+        .from('performance_reviews')
+        .select('*')
+        .eq('employee_id', employeeId)
+        .eq('period', period)
+        .eq('status', 'acknowledged')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (revData && (!resolved || resolved.status !== 'reviewed')) {
+        const base = resolved || getEmployeeAssessment(employeeId, track, period, employeeDetails)
+        const ratingNum = Number(revData.rating)
+        resolved = {
+          ...base,
+          status: 'reviewed',
+          overallScore: Number.isFinite(ratingNum) && ratingNum > 0 ? ratingNum : base.overallScore,
+          overallPercentage:
+            Number.isFinite(ratingNum) && ratingNum > 0
+              ? Math.min(100, Math.round((ratingNum / 5) * 100))
+              : base.overallPercentage,
+          reviewerFeedback: revData.comments || base.reviewerFeedback,
+          reviewedAt: revData.updated_at || revData.created_at,
+          items: base.items.map((item) => {
+            if (item.reviewerRating) return item
+            if (Number.isFinite(ratingNum) && ratingNum > 0) {
+              return {
+                ...item,
+                reviewerRating: Math.min(5, Math.max(1, Math.round(ratingNum))),
+                weightedScore: Number(((Math.min(5, Math.max(1, Math.round(ratingNum))) * item.weight) / 100).toFixed(2)),
+              }
+            }
+            return item
+          }),
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('performance_reviews fallback sync notice:', err)
+  }
+
+  if (resolved) {
+    store[key] = resolved
+    persistAssessments(store)
+    return resolved
+  }
+
+  // 4. Fallback to template or sample
   return getEmployeeAssessment(employeeId, track, period, employeeDetails)
 }
 
@@ -717,26 +832,7 @@ export async function saveAssessmentDraft(assessment: EmployeeAssessment): Promi
   persistAssessments(store)
 
   try {
-    if (assessment.employeeId) {
-      await supabase.from('employee_assessments').upsert({
-        id: assessment.id,
-        employee_id: assessment.employeeId,
-        employee_name: assessment.employeeName,
-        employee_code: assessment.employeeCode,
-        role: assessment.role,
-        department: assessment.department,
-        track: assessment.track,
-        review_period: assessment.reviewPeriod,
-        status: 'draft',
-        items: assessment.items as any,
-        total_goals_reached: metrics.totalGoalsReached,
-        total_goals_count: metrics.totalGoalsCount,
-        overall_score: metrics.overallScore,
-        overall_percentage: metrics.overallPercentage,
-        performance_band: metrics.performanceBand,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'employee_id,review_period' })
-    }
+    await persistAssessmentToSupabase(assessment, 'draft', metrics)
   } catch (err) {
     console.warn('Supabase assessment draft save notice:', err)
   }
@@ -764,27 +860,9 @@ export async function submitAssessmentForReview(assessment: EmployeeAssessment):
 
   // Direct Supabase employee_assessments persistence
   try {
-    if (assessment.employeeId) {
-      await supabase.from('employee_assessments').upsert({
-        id: assessment.id,
-        employee_id: assessment.employeeId,
-        employee_name: assessment.employeeName,
-        employee_code: assessment.employeeCode,
-        role: assessment.role,
-        department: assessment.department,
-        track: assessment.track,
-        review_period: assessment.reviewPeriod,
-        status: 'submitted',
-        items: assessment.items as any,
-        total_goals_reached: metrics.totalGoalsReached,
-        total_goals_count: metrics.totalGoalsCount,
-        overall_score: metrics.overallScore,
-        overall_percentage: metrics.overallPercentage,
-        performance_band: metrics.performanceBand,
-        submitted_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'employee_id,review_period' })
-    }
+    await persistAssessmentToSupabase(assessment, 'submitted', metrics, {
+      submitted_at: new Date().toISOString(),
+    })
   } catch (err) {
     console.warn('Supabase assessment submit notice:', err)
   }
@@ -874,30 +952,12 @@ export async function submitReviewerGrading(
 
   // Direct Supabase employee_assessments persistence for reviewed status
   try {
-    if (assessment.employeeId) {
-      await supabase.from('employee_assessments').upsert({
-        id: assessment.id,
-        employee_id: assessment.employeeId,
-        employee_name: assessment.employeeName,
-        employee_code: assessment.employeeCode,
-        role: assessment.role,
-        department: assessment.department,
-        track: assessment.track,
-        review_period: assessment.reviewPeriod,
-        status: 'reviewed',
-        items: assessment.items as any,
-        total_goals_reached: metrics.totalGoalsReached,
-        total_goals_count: metrics.totalGoalsCount,
-        overall_score: metrics.overallScore,
-        overall_percentage: metrics.overallPercentage,
-        performance_band: metrics.performanceBand,
-        reviewer_id: reviewerId || null,
-        reviewer_name: reviewerName || 'HR Reviewer',
-        reviewer_feedback: reviewerFeedback || null,
-        reviewed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'employee_id,review_period' })
-    }
+    await persistAssessmentToSupabase(assessment, 'reviewed', metrics, {
+      reviewer_id: reviewerId || null,
+      reviewer_name: reviewerName || 'HR Reviewer',
+      reviewer_feedback: reviewerFeedback || null,
+      reviewed_at: new Date().toISOString(),
+    })
   } catch (err) {
     console.warn('Supabase assessment reviewed save notice:', err)
   }

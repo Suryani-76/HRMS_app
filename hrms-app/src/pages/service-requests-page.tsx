@@ -154,7 +154,8 @@ export default function ServiceRequestsPage() {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i]
-        if (file.size > 15 * 1024 * 1024) {
+        // Allow up to 15.5 MiB (~16.25 MB decimal) so files displayed as "15 MB" in OS file pickers succeed cleanly
+        if (file.size > Math.round(15.5 * 1024 * 1024)) {
           toast.error(`File "${file.name}" exceeds 15MB limit. Please upload a smaller file.`)
           continue
         }
@@ -194,7 +195,8 @@ export default function ServiceRequestsPage() {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i]
-        if (file.size > 15 * 1024 * 1024) {
+        // Allow up to 15.5 MiB (~16.25 MB decimal) so files displayed as "15 MB" in OS file pickers succeed cleanly
+        if (file.size > Math.round(15.5 * 1024 * 1024)) {
           toast.error(`File "${file.name}" exceeds 15MB limit. Please upload a smaller file.`)
           continue
         }
@@ -506,7 +508,7 @@ export default function ServiceRequestsPage() {
         {activeTab !== 'raise' && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-xl border shadow-xs">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
               <Input
                 placeholder="Search tickets by ID, employee, subject, or details..."
                 value={searchQuery}

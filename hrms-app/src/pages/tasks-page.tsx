@@ -93,12 +93,32 @@ function priorityVariant(p?: string | null): 'destructive' | 'warning' | 'second
   return 'secondary'
 }
 
-function getTaskDepartment(task: Task, employees: Employee[]): string {
-  if (task.assignee?.department?.name) return task.assignee.department.name
-  if ((task.assignee as any)?.department_name) return (task.assignee as any).department_name
+function getTaskDepartment(task: Task, employees: Employee[], departments: { id: string; name: string }[] = []): string {
+  const tDeptId = (task as any).department_id as string | undefined
+  if (tDeptId) {
+    const matched = departments.find((d) => d.id === tDeptId)
+    if (matched?.name) return matched.name.trim()
+  }
+  if ((task as any).department?.name) return String((task as any).department.name).trim()
+  if (task.department_sector) {
+    if (task.department_sector.startsWith('{')) {
+      try {
+        const meta = JSON.parse(task.department_sector)
+        if (meta.deptId) {
+          const matched = departments.find((d) => d.id === meta.deptId)
+          if (matched?.name) return matched.name.trim()
+        }
+        if (meta.sector && typeof meta.sector === 'string') return meta.sector.trim()
+      } catch {}
+    } else if (!task.department_sector.startsWith('Project:') && !task.department_sector.startsWith('ok-ind-')) {
+      return task.department_sector.trim()
+    }
+  }
+  if (task.assignee?.department?.name) return task.assignee.department.name.trim()
+  if ((task.assignee as any)?.department_name) return String((task.assignee as any).department_name).trim()
   if (task.assignee_id) {
     const emp = employees.find((e) => e.id === task.assignee_id)
-    if (emp?.department?.name) return emp.department.name
+    if (emp?.department?.name) return emp.department.name.trim()
   }
   return 'General'
 }
@@ -192,12 +212,14 @@ function TaskCard({
   deptName,
   projects,
   employees,
+  canUpdateStatus,
   onStatusChange,
 }: {
   task: Task
   deptName: string
   projects?: Project[]
   employees?: Employee[]
+  canUpdateStatus: boolean
   onStatusChange: (id: string, status: string) => void
 }) {
   const overdue = task.due_date && task.due_date < new Date().toISOString().slice(0, 10) && task.status !== 'completed'
@@ -285,30 +307,32 @@ function TaskCard({
           )}
           <span className="text-[10px] text-muted-foreground">{timeAgo(task.created_at)}</span>
         </div>
-        <div className="flex gap-1.5 pt-1">
-          {task.status !== 'todo' && (
-            <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'todo')}>
-              To Do
-            </Button>
-          )}
-          {task.status !== 'in_progress' && (
-            <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'in_progress')}>
-              In Progress
-            </Button>
-          )}
-          {task.status !== 'completed' && (
-            <Button size="sm" variant="success" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'completed')}>
-              Done
-            </Button>
-          )}
-        </div>
+        {canUpdateStatus && (
+          <div className="flex gap-1.5 pt-1">
+            {task.status !== 'todo' && (
+              <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'todo')}>
+                To Do
+              </Button>
+            )}
+            {task.status !== 'in_progress' && (
+              <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'in_progress')}>
+                In Progress
+              </Button>
+            )}
+            {task.status !== 'completed' && (
+              <Button size="sm" variant="success" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'completed')}>
+                Done
+              </Button>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   )
 }
 
 export default function TasksPage() {
-  const { isManager, employee } = useAuth()
+  const { isManager, isAdmin, employee } = useAuth()
   const { data: tasks = [], isLoading } = useTasks()
   const { data: employees = [] } = useEmployees()
   const { data: departments = [] } = useDepartments()
@@ -339,25 +363,53 @@ export default function TasksPage() {
     return FALLBACK_EMPLOYEES
   }, [employees])
 
+  const isTaskParticipant = (t: Task) => {
+    if (!employee?.id) return false
+    return (
+      t.assigner_id === employee.id ||
+      t.assignee_id === employee.id ||
+      t.team_lead_id === employee.id ||
+      (Array.isArray(t.member_ids) && t.member_ids.includes(employee.id))
+    )
+  }
+
+  const isTaskAssignee = (t: Task) => {
+    if (!employee?.id) return false
+    return (
+      t.assignee_id === employee.id ||
+      t.team_lead_id === employee.id ||
+      (Array.isArray(t.member_ids) && t.member_ids.includes(employee.id))
+    )
+  }
+
+  const canUpdateTaskStatus = (t: Task) => Boolean(isAdmin || isTaskParticipant(t))
+
+  // Restrict visibility: HR/Admin/Managers see all tasks; employees see only tasks created by or assigned to them
+  const visibleTasks = useMemo(() => {
+    if (isManager) return tasks
+    return tasks.filter((t) => isTaskParticipant(t))
+  }, [tasks, isManager, employee?.id])
+
   // Filter tasks based on assignment tab & department sector
   const filteredTasks = useMemo(() => {
-    return tasks.filter((t) => {
+    return visibleTasks.filter((t) => {
       // 1. Assignment tab filter
       if (filterType === 'assigned') {
-        if (!employee?.id) return false
-        const isLead = t.team_lead_id === employee.id || t.assignee_id === employee.id
-        const isMember = t.member_ids && t.member_ids.includes(employee.id)
-        if (!isLead && !isMember) return false
+        if (!isTaskAssignee(t)) return false
       } else if (filterType === 'created') {
         if (!employee?.id || t.assigner_id !== employee.id) return false
       }
 
       // 2. Department sector filter
       if (selectedDept !== 'all') {
-        const deptName = getTaskDepartment(t, allEmployeesSafe).toLowerCase()
-        const selectedDeptObj = departments.find((d) => d.id === selectedDept)
-        if (selectedDeptObj && deptName !== selectedDeptObj.name.toLowerCase()) {
-          return false
+        const deptName = getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase()
+        if (selectedDept === '__general__') {
+          if (deptName !== 'general') return false
+        } else {
+          const selectedDeptObj = departments.find((d) => d.id === selectedDept)
+          if (selectedDeptObj && deptName !== selectedDeptObj.name.trim().toLowerCase()) {
+            return false
+          }
         }
       }
 
@@ -383,7 +435,7 @@ export default function TasksPage() {
 
       return true
     })
-  }, [tasks, filterType, selectedDept, employee?.id, allEmployeesSafe, departments, taskSearchQuery])
+  }, [visibleTasks, filterType, selectedDept, employee?.id, allEmployeesSafe, departments, taskSearchQuery])
 
   // Multi-member assignment handlers
   const handleToggleMember = (empId: string) => {
@@ -567,6 +619,7 @@ export default function TasksPage() {
         project_id: taskProjectId !== 'none' ? taskProjectId : (matchedProjectSuggestion?.id || undefined),
         project_code: nextProjectCodePreview,
         department_id: taskDeptId !== 'all' ? taskDeptId : undefined,
+        department_sector: taskDeptId !== 'all' ? departments.find((d) => d.id === taskDeptId)?.name.trim() : undefined,
         due_date: dueDate || undefined,
         priority,
       } as any)
@@ -622,7 +675,7 @@ export default function TasksPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2 flex-wrap flex-1">
             <div className="relative min-w-[200px] max-w-xs flex-1">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
               <Input
                 value={taskSearchQuery}
                 onChange={(e) => setTaskSearchQuery(e.target.value)}
@@ -644,7 +697,7 @@ export default function TasksPage() {
               size="sm"
               onClick={() => setFilterType('all')}
             >
-              All Tasks ({tasks.length})
+              All Tasks ({visibleTasks.length})
             </Button>
             {employee?.id && (
               <>
@@ -653,14 +706,14 @@ export default function TasksPage() {
                   size="sm"
                   onClick={() => setFilterType('assigned')}
                 >
-                  Assigned to Me ({tasks.filter((t) => t.assignee_id === employee.id).length})
+                  Assigned to Me ({visibleTasks.filter((t) => isTaskAssignee(t)).length})
                 </Button>
                 <Button
                   variant={filterType === 'created' ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => setFilterType('created')}
                 >
-                  Created by Me ({tasks.filter((t) => t.assigner_id === employee.id).length})
+                  Created by Me ({visibleTasks.filter((t) => t.assigner_id === employee.id).length})
                 </Button>
               </>
             )}
@@ -675,12 +728,12 @@ export default function TasksPage() {
                 <SelectValue placeholder="All Departments" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Departments ({tasks.length})</SelectItem>
+                <SelectItem value="all">All Departments ({visibleTasks.length})</SelectItem>
                 {departments.map((d) => {
-                  const deptCount = tasks.filter((t) => getTaskDepartment(t, employees).toLowerCase() === d.name.toLowerCase()).length
+                  const deptCount = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()).length
                   return (
                     <SelectItem key={d.id} value={d.id}>
-                      {d.name} ({deptCount})
+                      {d.name.trim()} ({deptCount})
                     </SelectItem>
                   )
                 })}
@@ -701,11 +754,11 @@ export default function TasksPage() {
                   : 'bg-background hover:bg-muted text-muted-foreground border-border'
               )}
             >
-              All Sectors ({tasks.length})
+              All Sectors ({visibleTasks.length})
             </button>
             {departments.map((d) => {
               const isSelected = selectedDept === d.id
-              const count = tasks.filter((t) => getTaskDepartment(t, employees).toLowerCase() === d.name.toLowerCase()).length
+              const count = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()).length
               return (
                 <button
                   key={d.id}
@@ -717,13 +770,35 @@ export default function TasksPage() {
                       : 'bg-background hover:bg-muted text-muted-foreground border-border'
                   )}
                 >
-                  <span>{d.name}</span>
+                  <span>{d.name.trim()}</span>
                   <span className={cn('text-[10px] px-1.5 py-0.2 rounded-full font-bold', isSelected ? 'bg-indigo-800 text-white' : 'bg-muted text-foreground')}>
                     {count}
                   </span>
                 </button>
               )
             })}
+            {(() => {
+              const hasGeneralDept = departments.some((d) => d.name.trim().toLowerCase() === 'general')
+              const generalCount = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === 'general').length
+              if (hasGeneralDept || generalCount === 0) return null
+              const isSelected = selectedDept === '__general__'
+              return (
+                <button
+                  onClick={() => setSelectedDept(isSelected ? 'all' : '__general__')}
+                  className={cn(
+                    'px-3 py-1 rounded-full font-medium transition-all border text-xs shrink-0 flex items-center gap-1.5 cursor-pointer',
+                    isSelected
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                      : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                  )}
+                >
+                  <span>General</span>
+                  <span className={cn('text-[10px] px-1.5 py-0.2 rounded-full font-bold', isSelected ? 'bg-indigo-800 text-white' : 'bg-muted text-foreground')}>
+                    {generalCount}
+                  </span>
+                </button>
+              )
+            })()}
           </div>
         )}
       </div>
@@ -772,8 +847,9 @@ export default function TasksPage() {
                   const assigneeName = t.assignee
                     ? `${t.assignee.first_name} ${t.assignee.last_name}`
                     : 'Unassigned'
-                  const deptName = getTaskDepartment(t, employees)
+                  const deptName = getTaskDepartment(t, allEmployeesSafe, departments)
                   const projectInfo = resolveTaskProject(t, projects)
+                  const canEditStatus = canUpdateTaskStatus(t)
 
                   return (
                     <tr key={t.id} className="hover:bg-muted/20 transition-colors">
@@ -875,9 +951,16 @@ export default function TasksPage() {
                       <td className="px-4 py-3">
                         <Select
                           value={t.status || 'todo'}
-                          onValueChange={(val) => updateStatus.mutate({ id: t.id, status: val })}
+                          onValueChange={(val) => {
+                            if (!canEditStatus) return
+                            updateStatus.mutate({ id: t.id, status: val })
+                          }}
+                          disabled={!canEditStatus}
                         >
-                          <SelectTrigger className="h-8 w-32 text-xs">
+                          <SelectTrigger
+                            className={cn('h-8 w-32 text-xs', !canEditStatus && 'opacity-70 cursor-not-allowed')}
+                            title={canEditStatus ? 'Update task status' : 'Only the task creator or assigned team can update status'}
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -934,9 +1017,10 @@ export default function TasksPage() {
                     <div key={t.id} className="relative">
                       <TaskCard
                         task={t}
-                        deptName={getTaskDepartment(t, employees)}
+                        deptName={getTaskDepartment(t, allEmployeesSafe, departments)}
                         projects={projects}
                         employees={allEmployeesSafe}
+                        canUpdateStatus={canUpdateTaskStatus(t)}
                         onStatusChange={(id, s) => updateStatus.mutate({ id, status: s })}
                       />
                       {(isManager || (employee?.id && t.assigner_id === employee.id)) && (
@@ -1018,9 +1102,9 @@ export default function TasksPage() {
             </div>
 
             {/* Project & Department Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between h-5">
                   <Label className="flex items-center gap-1.5 text-xs font-semibold">
                     <FolderKanban className="h-3.5 w-3.5 text-primary" />
                     Project
@@ -1028,7 +1112,7 @@ export default function TasksPage() {
                   <span className="text-[10px] text-muted-foreground font-medium">Auto-takes Lead</span>
                 </div>
                 <Select value={taskProjectId} onValueChange={handleProjectChange}>
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger className="h-9 text-xs">
                     <SelectValue placeholder="Select Project (Optional)" />
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
@@ -1043,13 +1127,18 @@ export default function TasksPage() {
               </div>
 
               <div className="space-y-2">
-                <Label className="text-xs font-semibold">Department / Sector</Label>
+                <div className="flex items-center justify-between h-5">
+                  <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                    <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                    Department / Sector
+                  </Label>
+                </div>
                 <Select value={taskDeptId} onValueChange={(val) => setTaskDeptId(val)}>
-                  <SelectTrigger className="text-xs"><SelectValue placeholder="All Departments" /></SelectTrigger>
+                  <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="All Departments" /></SelectTrigger>
                   <SelectContent className="max-h-56">
                     <SelectItem value="all">All Departments / Sectors</SelectItem>
                     {departments.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                      <SelectItem key={d.id} value={d.id}>{d.name.trim()}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

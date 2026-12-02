@@ -364,6 +364,7 @@ export default function ParkingPage() {
   // Submit Vehicle Request (Employee Sector)
   const handleSubmitVehicleRequest = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submittingRequest) return
     if (!currentEmployee) {
       toast.error('Please log in with your Email and Employee ID first.')
       setActiveTab('pass')
@@ -867,45 +868,47 @@ export default function ParkingPage() {
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
         <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)} className="space-y-6">
-          <TabsList className={`grid w-full ${isHROrAdmin ? 'grid-cols-2 md:grid-cols-4 max-w-2xl' : 'grid-cols-3 max-w-lg'} mx-auto h-11 p-1 bg-slate-200/80 rounded-xl`}>
-            <TabsTrigger value="pass" className="rounded-lg text-xs font-semibold">
-              <Car className="mr-1.5 h-3.5 w-3.5" /> My Parking Pass
-            </TabsTrigger>
-            {!isHROrAdmin && (
-              <TabsTrigger value="status" className="rounded-lg text-xs font-semibold relative">
-                <FileCheck className="mr-1.5 h-3.5 w-3.5" /> My Approval Status
-                {employeePass && (
-                  <span className={`ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold text-white ${
-                    employeePass.status === 'Approved'
-                      ? 'bg-emerald-500'
-                      : employeePass.status === 'Pending'
-                      ? 'bg-amber-500'
-                      : 'bg-rose-500'
-                  }`}>
-                    {employeePass.status}
-                  </span>
-                )}
+          <div className="flex justify-center">
+            <TabsList className="inline-flex h-auto w-full flex-wrap items-center justify-center gap-1.5 p-1.5 bg-slate-200/80 rounded-xl sm:w-auto">
+              <TabsTrigger value="pass" className="rounded-lg px-3.5 py-2 text-xs font-semibold">
+                <Car className="mr-1.5 h-3.5 w-3.5" /> My Parking Pass
               </TabsTrigger>
-            )}
-            <TabsTrigger value="request" className="rounded-lg text-xs font-semibold">
-              <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Vehicle Request
-            </TabsTrigger>
-            {isHROrAdmin && (
-              <>
-                <TabsTrigger value="approvals" className="rounded-lg text-xs font-semibold relative">
-                  <FileCheck className="mr-1.5 h-3.5 w-3.5" /> HR Approvals
-                  {pendingCount > 0 && (
-                    <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-bold">
-                      {pendingCount}
+              {!isHROrAdmin && (
+                <TabsTrigger value="status" className="rounded-lg px-3.5 py-2 text-xs font-semibold relative">
+                  <FileCheck className="mr-1.5 h-3.5 w-3.5" /> My Approval Status
+                  {employeePass && (
+                    <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
+                      employeePass.status === 'Approved'
+                        ? 'bg-emerald-500'
+                        : employeePass.status === 'Pending'
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
+                    }`}>
+                      {employeePass.status}
                     </span>
                   )}
                 </TabsTrigger>
-                <TabsTrigger value="gate" className="rounded-lg text-xs font-semibold">
-                  <QrCode className="mr-1.5 h-3.5 w-3.5" /> Gate QR Poster
-                </TabsTrigger>
-              </>
-            )}
-          </TabsList>
+              )}
+              <TabsTrigger value="request" className="rounded-lg px-3.5 py-2 text-xs font-semibold">
+                <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Vehicle Request
+              </TabsTrigger>
+              {isHROrAdmin && (
+                <>
+                  <TabsTrigger value="approvals" className="rounded-lg px-3.5 py-2 text-xs font-semibold relative">
+                    <FileCheck className="mr-1.5 h-3.5 w-3.5" /> HR Approvals
+                    {pendingCount > 0 && (
+                      <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">
+                        {pendingCount}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="gate" className="rounded-lg px-3.5 py-2 text-xs font-semibold">
+                    <QrCode className="mr-1.5 h-3.5 w-3.5" /> Gate QR Poster
+                  </TabsTrigger>
+                </>
+              )}
+            </TabsList>
+          </div>
 
           {/* ============================================================== */}
           {/* TAB 1: MY PARKING PASS (Gate Login & Active Digital Pass)       */}
@@ -1541,7 +1544,7 @@ export default function ParkingPage() {
           {/* TAB 2: EMPLOYEE VEHICLE REGISTRATION REQUEST SECTOR             */}
           {/* ============================================================== */}
           <TabsContent value="request">
-            <div className="max-w-xl mx-auto pt-2">
+            <div className="max-w-2xl mx-auto pt-2">
               <Card className="border border-slate-200/80 shadow-xl rounded-2xl overflow-hidden bg-white">
                 <div className="bg-gradient-to-r from-indigo-900 to-slate-900 p-6 text-white space-y-1">
                   <div className="flex items-center gap-2">
@@ -1824,7 +1827,7 @@ export default function ParkingPage() {
                 {/* Search & Status Filter Toolbar */}
                 <div className="px-4 py-3 bg-white border-b flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                   <div className="relative flex-1 max-w-md">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
                     <Input
                       placeholder="Search by employee name, code, vehicle plate, or slot..."
                       value={approvalSearchQuery}

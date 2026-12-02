@@ -137,7 +137,21 @@ function saveLocalServiceRequests(requests: ServiceRequest[]) {
   try {
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(requests))
   } catch (err) {
-    console.error('Failed to save service requests to localStorage:', err)
+    // Strip oversized inline data URLs (>250KB) if localStorage quota is exceeded (e.g., 15MB attachments)
+    try {
+      const compact = requests.map((r) => ({
+        ...r,
+        attachments: (r.attachments || []).map((a) =>
+          a.url?.startsWith('data:') && a.url.length > 250_000 ? { ...a, url: '' } : a
+        ),
+        action_attachments: (r.action_attachments || []).map((a) =>
+          a.url?.startsWith('data:') && a.url.length > 250_000 ? { ...a, url: '' } : a
+        ),
+      }))
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(compact))
+    } catch (innerErr) {
+      console.error('Failed to save service requests to localStorage:', innerErr, err)
+    }
   }
 }
 

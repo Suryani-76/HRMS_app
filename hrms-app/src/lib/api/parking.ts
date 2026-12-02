@@ -209,6 +209,32 @@ export async function fetchParkingPassByEmployee(email: string, employeeCode?: s
 export async function submitVehicleParkingRequest(
   payload: Omit<ParkingPass, 'id' | 'created_at' | 'status' | 'is_checked_in'>
 ): Promise<ParkingPass> {
+  const normPlate = (payload.vehicle_number || '').replace(/[\s-]/g, '').toUpperCase()
+  const normDL = (payload.license_number || '').replace(/[\s-]/g, '').toUpperCase()
+
+  // Check both Supabase and local store for duplicate Pending or Approved passes
+  const existingPasses = await fetchAllParkingPasses()
+  const duplicatePass = existingPasses.find((p) => {
+    if (p.status === 'Rejected') return false
+    const pPlate = (p.vehicle_number || '').replace(/[\s-]/g, '').toUpperCase()
+    const pDL = (p.license_number || '').replace(/[\s-]/g, '').toUpperCase()
+    const samePlate = Boolean(normPlate && pPlate && pPlate === normPlate)
+    const sameDL = Boolean(normDL && pDL && pDL === normDL)
+    return samePlate || sameDL
+  })
+
+  if (duplicatePass) {
+    const dupPlate = (duplicatePass.vehicle_number || '').replace(/[\s-]/g, '').toUpperCase() === normPlate
+    const dupDL = normDL && (duplicatePass.license_number || '').replace(/[\s-]/g, '').toUpperCase() === normDL
+    const reasonParts = [
+      dupPlate ? `vehicle number ${duplicatePass.vehicle_number}` : '',
+      dupDL ? `driving license ${duplicatePass.license_number}` : '',
+    ].filter(Boolean)
+    throw new Error(
+      `Duplicate parking request blocked: An active/pending request (${duplicatePass.status}) already exists for ${reasonParts.join(' and ')}.`
+    )
+  }
+
   const newPass: ParkingPass = {
     ...payload,
     id: crypto.randomUUID ? crypto.randomUUID() : `pass_${Date.now()}`,

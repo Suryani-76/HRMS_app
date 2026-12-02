@@ -341,31 +341,15 @@ export default function ComplaintsPage() {
         }
         actions={
           <div className="flex items-center gap-2">
-            {!isHROrAdmin ? (
-              <Button
-                variant={activeTab === 'submit' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => {
-                  setActiveTab('submit')
-                  setTimeout(() => {
-                    document.getElementById('category-select')?.focus()
-                  }, 100)
-                }}
-                className="gap-2 cursor-pointer"
-              >
-                <PlusCircle className="h-4 w-4" /> File Complaint
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={loadData}
-                disabled={loading}
-                className="gap-2"
-              >
-                <RotateCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh Desk
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadData}
+              disabled={loading}
+              className="gap-2"
+            >
+              <RotateCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> {isHROrAdmin ? 'Refresh Desk' : 'Refresh'}
+            </Button>
           </div>
         }
       />
@@ -476,7 +460,7 @@ export default function ComplaintsPage() {
               {/* Filters */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-4">
                 <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400 pointer-events-none" />
                   <Input
                     placeholder="Search ticket, category, details..."
                     value={searchQuery}
@@ -942,7 +926,7 @@ export default function ComplaintsPage() {
               {/* Search Bar for My Complaints */}
               {myComplaints.length > 0 && (
                 <div className="relative max-w-md">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400 pointer-events-none" />
                   <Input
                     placeholder="Search your complaints by ticket, category, description..."
                     value={myComplaintsSearch}

@@ -19,6 +19,16 @@ import { supabase } from '@/lib/supabase'
 import { validateCity, validateState, validateCountry, validatePostalCode } from '@/lib/addressValidation'
 
 const RELATIONSHIPS = ['Father', 'Mother', 'Spouse', 'Guardian', 'Brother', 'Sister', 'Son', 'Daughter', 'Friend', 'Other']
+const MARITAL_STATUSES = ['Single', 'Married', 'Divorced', 'Widowed', 'Separated', 'Prefer not to say']
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Bombay (Oh)', 'Unknown']
+
+function validatePersonName(val?: string): string | null {
+  const clean = (val || '').trim()
+  if (!clean) return null
+  if (/\d/.test(clean)) return 'Name cannot contain numbers'
+  if (!/^[a-zA-Z\s.'-]+$/.test(clean)) return 'Name must contain only alphabetic characters'
+  return null
+}
 
 export default function ProfilePage() {
   const { employee: contextEmployee, user } = useAuth()
@@ -103,6 +113,7 @@ export default function ProfilePage() {
   }
 
   const validateField = (key: string, value: string): string | null => {
+    if (key === 'emergency_contact_name') return validatePersonName(value)
     if (key === 'current_city' || key === 'permanent_city') return validateCity(value)
     if (key === 'current_state' || key === 'permanent_state') return validateState(value)
     if (key === 'current_country' || key === 'permanent_country') return validateCountry(value)
@@ -191,6 +202,9 @@ export default function ProfilePage() {
     e2.preventDefault()
 
     const newErrors: Record<string, string> = {}
+    const contactNameErr = validatePersonName(form.emergency_contact_name)
+    if (contactNameErr) newErrors.emergency_contact_name = contactNameErr
+
     const curCityErr = validateCity(form.current_city)
     if (curCityErr) newErrors.current_city = curCityErr
 
@@ -435,8 +449,30 @@ export default function ProfilePage() {
                   />
                 </div>
                 <div className="space-y-2"><Label>Date of birth</Label><Input type="date" value={form.date_of_birth ?? ''} onChange={(e) => setField('date_of_birth', e.target.value)} /></div>
-                <div className="space-y-2"><Label>Marital status</Label><Input value={form.marital_status ?? ''} onChange={(e) => setField('marital_status', e.target.value)} /></div>
-                <div className="space-y-2"><Label>Blood group</Label><Input value={form.blood_group ?? ''} onChange={(e) => setField('blood_group', e.target.value)} /></div>
+                <div className="space-y-2">
+                  <Label>Marital status</Label>
+                  <Select
+                    value={MARITAL_STATUSES.includes(form.marital_status || '') ? form.marital_status : undefined}
+                    onValueChange={(v) => setField('marital_status', v)}
+                  >
+                    <SelectTrigger className="bg-white"><SelectValue placeholder="Select marital status" /></SelectTrigger>
+                    <SelectContent>
+                      {MARITAL_STATUSES.map((m) => (<SelectItem key={m} value={m}>{m}</SelectItem>))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Blood group</Label>
+                  <Select
+                    value={BLOOD_GROUPS.includes(form.blood_group || '') ? form.blood_group : undefined}
+                    onValueChange={(v) => setField('blood_group', v)}
+                  >
+                    <SelectTrigger className="bg-white"><SelectValue placeholder="Select blood group" /></SelectTrigger>
+                    <SelectContent>
+                      {BLOOD_GROUPS.map((bg) => (<SelectItem key={bg} value={bg}>{bg}</SelectItem>))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
 
@@ -447,13 +483,20 @@ export default function ProfilePage() {
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
                 <div className="space-y-2">
-                  <Label className="text-sm font-medium text-slate-900 block truncate">Contact Name</Label>
+                  <Label className={cn('text-sm font-medium text-slate-900 block truncate', errors.emergency_contact_name && 'text-red-600 font-semibold')}>Contact Name</Label>
                   <Input
                     value={form.emergency_contact_name ?? ''}
-                    onChange={(e) => setField('emergency_contact_name', e.target.value)}
+                    onChange={(e) => setField('emergency_contact_name', e.target.value.replace(/[^a-zA-Z\s.'-]/g, '').slice(0, 60))}
+                    onBlur={(e) => handleBlur('emergency_contact_name', e.target.value)}
                     placeholder="Guardian / Contact Name"
-                    className="h-10 bg-white"
+                    className={cn(
+                      'h-10 bg-white',
+                      errors.emergency_contact_name ? '!border-red-500 !ring-red-500 !ring-1 bg-red-50/20' : ''
+                    )}
                   />
+                  {errors.emergency_contact_name && (
+                    <p className="text-xs text-red-600 font-semibold mt-1">{errors.emergency_contact_name}</p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label className="text-sm font-medium text-slate-900 block truncate">Relationship</Label>

@@ -71,12 +71,19 @@ export function PerformanceAssessmentSheet() {
 
   const [selectedEmpId, setSelectedEmpId] = useState<string>(defaultCandidate)
 
-  // Sync selected employee when allEmployees load if still on reviewer's own ID
+  // Sync selected employee when allEmployees or currentEmployee loads
   useEffect(() => {
-    if (isReviewer && defaultCandidate && (!selectedEmpId || selectedEmpId === currentEmployee?.id)) {
+    if (!isReviewer) {
+      const ownId = currentEmployee?.id || user?.employee_id
+      if (ownId && selectedEmpId !== ownId) {
+        setSelectedEmpId(ownId)
+      }
+      return
+    }
+    if (isReviewer && defaultCandidate && (!selectedEmpId || selectedEmpId === currentEmployee?.id || selectedEmpId === 'emp-self')) {
       setSelectedEmpId(defaultCandidate)
     }
-  }, [isReviewer, defaultCandidate, currentEmployee?.id, selectedEmpId])
+  }, [isReviewer, defaultCandidate, currentEmployee?.id, user?.employee_id, selectedEmpId])
 
   // Active employee object
   const activeEmployee = useMemo(() => {
@@ -543,7 +550,7 @@ export function PerformanceAssessmentSheet() {
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               {/* Live Search Input */}
               <div className="relative flex-1 min-w-[260px]">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
                 <Input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}

@@ -274,6 +274,7 @@ export async function fetchTasks(options?: { status?: string; assigneeId?: strin
     .from('tasks')
     .select(`
       *,
+      department:departments!department_id(id, name),
       assignee:employees!assignee_id(id, first_name, last_name, employee_code, department:departments!department_id(name)),
       assigner:employees!assigner_id(id, first_name, last_name, employee_code)
     `)
@@ -292,7 +293,7 @@ export async function fetchTasks(options?: { status?: string; assigneeId?: strin
     tasks = (data ?? []) as Task[]
   }
 
-  // Enrich tasks with team_lead_id, member_ids, and project_code from metadata
+  // Enrich tasks with team_lead_id, member_ids, project_code, and department_id from metadata
   return tasks.map((t) => {
     if (t.department_sector && t.department_sector.startsWith('{')) {
       try {
@@ -301,6 +302,7 @@ export async function fetchTasks(options?: { status?: string; assigneeId?: strin
         if (meta.members) t.member_ids = meta.members
         if (meta.prj && !t.project_id) t.project_id = meta.prj
         if (meta.code) t.project_code = meta.code
+        if (meta.deptId && !(t as any).department_id) (t as any).department_id = meta.deptId
       } catch {
         // ignore
       }
@@ -415,8 +417,20 @@ export async function createTask(input: {
     }
   }
 
-  // 3. Validate assigner_id exists in remote DB
+  // 3. Validate assigner_id exists in remote DB (fallback to session email lookup)
   let assignerId = toSafeUuid(profile?.employee_id)
+  if (!assignerId && session.session?.user.email) {
+    try {
+      const { data: empByEmail } = await supabase
+        .from('employees')
+        .select('id')
+        .ilike('email', session.session.user.email.trim())
+        .maybeSingle()
+      if (empByEmail?.id) assignerId = empByEmail.id
+    } catch {
+      // ignore
+    }
+  }
   if (assignerId) {
     try {
       const { data: empCheck } = await supabase
@@ -430,13 +444,14 @@ export async function createTask(input: {
     }
   }
 
-  // Encode project, project_code, lead, and team members in department_sector metadata JSON
+  // Encode project, project_code, lead, department, and team members in department_sector metadata JSON
   let deptSector = input.department_sector || null
   const meta: Record<string, any> = {}
   if (input.project_id && input.project_id !== 'none') meta.prj = input.project_id
   if (input.project_code) meta.code = input.project_code
   if (resolvedLeadId) meta.lead = resolvedLeadId
   if (safeMemberIds.length > 0) meta.members = safeMemberIds
+  if (deptId) meta.deptId = deptId
   if (deptSector && !deptSector.startsWith('{')) meta.sector = deptSector
 
   if (Object.keys(meta).length > 0) {

@@ -838,7 +838,7 @@ export default function ProjectsPage() {
             <div className="flex flex-wrap items-center gap-2">
               {/* Search */}
               <div className="relative min-w-[200px] flex-1 sm:flex-initial">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
                 <Input
                   placeholder="Search code, name, lead..."
                   value={searchQuery}
@@ -1433,7 +1433,7 @@ export default function ProjectsPage() {
 
               {/* Searchable Multi-Select Filter */}
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
                 <Input
                   placeholder="Search employees to add..."
                   value={memberSearch}

@@ -1,30 +1,32 @@
 import type { Document, Project } from '@/lib/database.types'
 
 export const PROJECT_DOC_TYPES = [
+  'Word (.doc / .docx)',
+  'Excel (.xls / .xlsx)',
+  'PDF (.pdf)',
+  'PowerPoint (.ppt / .pptx)',
+  'Image (.jpg / .png)',
+  'CSV / Text (.csv / .txt)',
+  'Archive (.zip)',
   'Project Specification',
   'BRD / Business Requirements',
   'FRD / Functional Design',
   'System Architecture Diagram',
   'API Documentation',
-  'UI / UX Design Asset',
   'Sprint Deliverable',
   'QA / Test Report',
-  'Deployment & Release Notes',
-  'Meeting Minutes / Handover',
-  'Source Code / Patch',
-  'Client Deliverable',
-  'Other Project Document',
+  'Other',
 ]
 
 export const GENERAL_DOC_TYPES = [
-  'Resume',
-  'ID Proof',
-  'Address Proof',
-  'Education',
-  'Experience Letter',
-  'Offer Letter',
-  'Contract',
-  'Other Personal Document',
+  'Word (.doc / .docx)',
+  'Excel (.xls / .xlsx)',
+  'PDF (.pdf)',
+  'PowerPoint (.ppt / .pptx)',
+  'Image (.jpg / .png)',
+  'CSV / Text (.csv / .txt)',
+  'Archive (.zip)',
+  'Other',
 ]
 
 const LOCAL_PROJECT_DOCS_KEY = 'hrms_project_documents_v1'

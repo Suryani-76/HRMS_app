@@ -974,7 +974,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
         {isHROrAdmin ? (
           <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}

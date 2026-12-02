@@ -297,7 +297,7 @@ export default function PayrollPage() {
         <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
           {/* Employee Search Bar at the Top */}
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
             <Input
               type="text"
               placeholder="Search employee by name, code, department..."

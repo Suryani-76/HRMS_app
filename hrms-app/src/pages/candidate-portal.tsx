@@ -605,9 +605,48 @@ function PortalFooter() {
 // ============================================================================
 // Main portal page — pure frontend state machine over candidatePortalMocks
 // ============================================================================
+const CANDIDATE_SESSION_STORAGE_KEY = 'oklut_candidate_portal_session_v1'
+
+interface SavedCandidateSession {
+  lookupKey: string
+  candidateUuid?: string
+  refId?: string
+}
+
+function readSavedCandidateSession(): SavedCandidateSession | null {
+  try {
+    const raw = localStorage.getItem(CANDIDATE_SESSION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed.lookupKey === 'string' && parsed.lookupKey.trim()) {
+      return parsed as SavedCandidateSession
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null
+}
+
+function writeSavedCandidateSession(session: SavedCandidateSession) {
+  try {
+    localStorage.setItem(CANDIDATE_SESSION_STORAGE_KEY, JSON.stringify(session))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearSavedCandidateSession() {
+  try {
+    localStorage.removeItem(CANDIDATE_SESSION_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export default function CandidatePortalPage() {
   const [portal, setPortal] = useState<PortalSnapshot>(DEFAULT_SCENARIO)
   const [signedIn, setSignedIn] = useState(false)
+  const [restoringSession, setRestoringSession] = useState<boolean>(() => Boolean(readSavedCandidateSession()))
   const [candidateId, setCandidateId] = useState('')
   const [dobPassword, setDobPassword] = useState('')
   const [termsOpen, setTermsOpen] = useState(false)
@@ -737,6 +776,66 @@ export default function CandidatePortalPage() {
     return profile ? getScenarioById(profile.scenarioId) : null
   }
 
+  const applyAuthenticatedScenario = (scenario: PortalSnapshot, lookupKey: string) => {
+    setPortal(scenario)
+    const candNotes = (scenario.candidate as any)?.notes || ''
+    const initialDocs = getCandidateVerificationDocs(
+      scenario.candidate.id,
+      scenario.candidate.email,
+      (scenario.candidate.category || '').toLowerCase() === 'experienced',
+      candNotes
+    )
+    const initialUploaded = (initialDocs.documents || []).filter((d) => !!d.fileName).length
+    if (initialUploaded > 0 && candNotes.includes('[TERMS_ACCEPTED: true]')) {
+      setTermsAccepted(true)
+    } else {
+      setTermsAccepted(false)
+    }
+    setDocSubmission(initialDocs)
+    setNotifications([])
+    dqEvaluated.current = null
+    firedReminderKeys.current = new Set()
+    setSignedIn(true)
+    writeSavedCandidateSession({
+      lookupKey,
+      candidateUuid: scenario.candidate.id,
+      refId: scenario.candidate.candidate_id || lookupKey,
+    })
+  }
+
+  // Restore signed-in candidate session across browser refreshes
+  useEffect(() => {
+    let active = true
+    const restoreSession = async () => {
+      const saved = readSavedCandidateSession()
+      if (!saved) {
+        if (active) setRestoringSession(false)
+        return
+      }
+      try {
+        let scenario = await resolveProfile(saved.lookupKey)
+        if (!scenario && saved.candidateUuid && saved.candidateUuid !== saved.lookupKey) {
+          scenario = await resolveProfile(saved.candidateUuid)
+        }
+        if (!active) return
+        if (scenario) {
+          setCandidateId(saved.refId || saved.lookupKey)
+          applyAuthenticatedScenario(scenario, saved.lookupKey)
+        } else {
+          clearSavedCandidateSession()
+        }
+      } catch (err) {
+        console.warn('Failed to restore candidate session:', err)
+      } finally {
+        if (active) setRestoringSession(false)
+      }
+    }
+    restoreSession()
+    return () => {
+      active = false
+    }
+  }, [])
+
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!candidateId.trim()) {
@@ -756,20 +855,7 @@ export default function CandidatePortalPage() {
         toast.error(`No candidate record found for "${candidateId}". Please verify your Reference ID and Date of Birth.`)
         return
       }
-      setPortal(scenario)
-      const candNotes = (scenario.candidate as any)?.notes || ''
-      const initialDocs = getCandidateVerificationDocs(scenario.candidate.id, scenario.candidate.email, (scenario.candidate.category || '').toLowerCase() === 'experienced', candNotes)
-      const initialUploaded = (initialDocs.documents || []).filter((d) => !!d.fileName).length
-      if (initialUploaded > 0 && candNotes.includes('[TERMS_ACCEPTED: true]')) {
-        setTermsAccepted(true)
-      } else {
-        setTermsAccepted(false)
-      }
-      setDocSubmission(initialDocs)
-      setNotifications([])
-      dqEvaluated.current = null
-      firedReminderKeys.current = new Set()
-      setSignedIn(true)
+      applyAuthenticatedScenario(scenario, candidateId.trim())
       toast.success(`Welcome back, ${scenario.candidate.name}!`)
     } catch (err: any) {
       const msg = err?.message || ''
@@ -787,7 +873,9 @@ export default function CandidatePortalPage() {
   }
 
   const handleSignOut = () => {
+    clearSavedCandidateSession()
     setSignedIn(false)
+    setPortal(DEFAULT_SCENARIO)
     setNotifications([])
     setTermsAccepted(false)
     setManageDocsOpen(false)
@@ -2182,6 +2270,17 @@ export default function CandidatePortalPage() {
     return () => window.clearInterval(interval)
   }, [candidate, isExperienced, interviews, job])
 
+  if (!signedIn && restoringSession) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-muted/30 p-6">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+          <p className="text-sm font-medium text-muted-foreground">Restoring your Candidate Portal session...</p>
+        </div>
+      </div>
+    )
+  }
+
   if (!signedIn) {
     return (
       <div className="flex min-h-screen flex-col bg-muted/30">
@@ -3122,22 +3221,30 @@ export default function CandidatePortalPage() {
 }
 
 // ============================================================================
-// Assessment Questions for in-browser evaluation fallback
+// Assessment Questions & deterministic per-candidate randomization helpers
 // ============================================================================
-const IN_BROWSER_EXAM_QUESTIONS = [
+interface ExamQuestionItem {
+  id: number
+  category: string
+  question: string
+  options: string[]
+  correct: number
+}
+
+const IN_BROWSER_EXAM_QUESTIONS: ExamQuestionItem[] = [
   {
     id: 1,
     category: 'Logical Reasoning',
     question: 'A project team requires 12 members to finish a milestone in 15 days. If 4 additional members join with equal efficiency, how many days will the team require?',
-    options: ['10.5 Days', '11.25 Days', '12 Days', '13.5 Days'],
-    correct: 1,
+    options: ['11.25 Days', '10.5 Days', '12 Days', '13.5 Days'],
+    correct: 0,
   },
   {
     id: 2,
     category: 'Computer Science Fundamentals',
-    question: 'Which of the following data structures strictly adheres to the First-In-First-Out (FIFO) access paradigm?',
-    options: ['Stack', 'Queue', 'Binary Search Tree', 'Max Heap'],
-    correct: 1,
+    question: 'Which data structure strictly adheres to the First-In-First-Out (FIFO) access paradigm?',
+    options: ['Stack', 'Binary Search Tree', 'Queue', 'Max Heap'],
+    correct: 2,
   },
   {
     id: 3,
@@ -3150,17 +3257,380 @@ const IN_BROWSER_EXAM_QUESTIONS = [
     id: 4,
     category: 'System Architecture',
     question: 'In distributed cloud systems, what does horizontal scaling (scaling out) fundamentally mean?',
-    options: ['Increasing RAM on the existing physical node', 'Adding more compute instances to the processing pool', 'Reducing database index sizes', 'Throttling ingress traffic'],
-    correct: 1,
+    options: ['Increasing RAM on the existing physical node', 'Reducing database index sizes', 'Throttling ingress traffic', 'Adding more compute instances to the processing pool'],
+    correct: 3,
   },
   {
     id: 5,
     category: 'Analytical Problem Solving',
     question: 'If all Alpha components satisfy Beta specifications, and some Beta specifications require Gamma certification, which statement must be valid?',
-    options: ['All Alpha components have Gamma certification', 'Some Alpha components may satisfy Gamma certification', 'No Alpha component can have Gamma certification', 'All Gamma certifications belong to Alpha'],
+    options: ['Some Alpha components may satisfy Gamma certification', 'All Alpha components have Gamma certification', 'No Alpha component can have Gamma certification', 'All Gamma certifications belong to Alpha'],
+    correct: 0,
+  },
+  {
+    id: 6,
+    category: 'Data Structures & Algorithms',
+    question: 'What is the worst-case time complexity of searching for a target value using binary search on a sorted array of length n?',
+    options: ['O(1)', 'O(n)', 'O(log n)', 'O(n log n)'],
+    correct: 2,
+  },
+  {
+    id: 7,
+    category: 'Databases & SQL',
+    question: 'Which SQL clause is used specifically to filter aggregated groups produced by GROUP BY?',
+    options: ['WHERE', 'HAVING', 'ORDER BY', 'DISTINCT'],
     correct: 1,
   },
+  {
+    id: 8,
+    category: 'Web & HTTP',
+    question: 'Which HTTP status code indicates that an authenticated user lacks permission to access a requested resource?',
+    options: ['401 Unauthorized', '404 Not Found', '409 Conflict', '403 Forbidden'],
+    correct: 3,
+  },
+  {
+    id: 9,
+    category: 'Software Security',
+    question: 'Which practice is most effective at preventing SQL injection vulnerabilities in backend queries?',
+    options: ['Parameterized queries / prepared statements', 'Client-side CSS masking', 'Minifying JavaScript bundles', 'Increasing database pool timeouts'],
+    correct: 0,
+  },
+  {
+    id: 10,
+    category: 'Data Structures & Algorithms',
+    question: 'Which traversal order visits the left subtree, then the current node, and finally the right subtree in a binary search tree to yield sorted output?',
+    options: ['Pre-order traversal', 'Level-order traversal', 'In-order traversal', 'Post-order traversal'],
+    correct: 2,
+  },
+  {
+    id: 11,
+    category: 'Quantitative Aptitude',
+    question: 'An API server processes 240 requests every 8 seconds. At this constant rate, how many requests does it process in 2.5 minutes?',
+    options: ['3,600 requests', '4,500 requests', '4,800 requests', '5,200 requests'],
+    correct: 1,
+  },
+  {
+    id: 12,
+    category: 'Version Control & DevOps',
+    question: 'Which Git command downloads commits from a remote repository into local tracking branches without merging them into your working branch?',
+    options: ['git pull', 'git push', 'git rebase', 'git fetch'],
+    correct: 3,
+  },
+  {
+    id: 13,
+    category: 'REST API Design',
+    question: 'Among standard HTTP methods, which method is designed to apply partial modifications to an existing resource?',
+    options: ['PATCH', 'POST', 'GET', 'HEAD'],
+    correct: 0,
+  },
+  {
+    id: 14,
+    category: 'Cloud & Networking',
+    question: 'What primary role does a Content Delivery Network (CDN) perform for web applications?',
+    options: ['Compiles server-side database schemas', 'Encrypts internal LAN hardware buses', 'Caches and serves assets from edge nodes closer to users', 'Replaces relational ACID transactions'],
+    correct: 2,
+  },
+  {
+    id: 15,
+    category: 'Software Testing & QA',
+    question: 'What is the main goal of regression testing after fixing a defect or shipping a new feature?',
+    options: ['Evaluate office hardware wattage', 'Confirm previously working functionality remains intact', 'Generate production marketing copy', 'Skip staging deployment checks'],
+    correct: 1,
+  },
+  {
+    id: 16,
+    category: 'Operating Systems',
+    question: 'Which condition occurs when two or more processes wait indefinitely for resources held by one another?',
+    options: ['Paging', 'Context switching', 'Thrashing', 'Deadlock'],
+    correct: 3,
+  },
+  {
+    id: 17,
+    category: 'Logical Reasoning',
+    question: 'Identify the next number in the sequence: 3, 7, 15, 31, 63, ___',
+    options: ['127', '125', '128', '119'],
+    correct: 0,
+  },
+  {
+    id: 18,
+    category: 'Databases & SQL',
+    question: 'Which relational constraint ensures every non-null value in a column matches a primary key or unique value in a referenced table?',
+    options: ['CHECK constraint', 'DEFAULT constraint', 'FOREIGN KEY constraint', 'NOT NULL constraint'],
+    correct: 2,
+  },
+  {
+    id: 19,
+    category: 'Frontend Engineering',
+    question: 'Why should interactive icon-only buttons include an accessible label such as aria-label?',
+    options: ['It increases JavaScript bundle compression', 'Screen readers can announce the control’s purpose to assistive-tech users', 'It converts PNG graphics into vectors automatically', 'It bypasses browser CORS restrictions'],
+    correct: 1,
+  },
+  {
+    id: 20,
+    category: 'System Architecture',
+    question: 'In the CAP theorem for distributed data stores, what do the three letters C, A, and P stand for?',
+    options: ['Concurrency, Auditing, Persistence', 'Compression, Authentication, Pipelining', 'Caching, Aggregation, Provisioning', 'Consistency, Availability, Partition Tolerance'],
+    correct: 3,
+  },
+  {
+    id: 21,
+    category: 'Quantitative Aptitude',
+    question: 'If a software license subscription costs $1,200 annually and increases by 15%, what is the new annual cost?',
+    options: ['$1,380', '$1,320', '$1,350', '$1,420'],
+    correct: 0,
+  },
+  {
+    id: 22,
+    category: 'Computer Science Fundamentals',
+    question: 'Which data structure uses a key-value hashing function to provide O(1) average-case lookup time?',
+    options: ['Doubly Linked List', 'Min Heap', 'Hash Table', 'Adjacency Matrix'],
+    correct: 2,
+  },
+  {
+    id: 23,
+    category: 'Software Security',
+    question: 'What does Cross-Site Scripting (XSS) allow an attacker to do if user-supplied content is rendered unsanitized?',
+    options: ['Overclock client CPU cores remotely', 'Execute arbitrary scripts inside a victim user’s browser session', 'Modify physical fiber cables', 'Alter compiled BIOS firmware'],
+    correct: 1,
+  },
+  {
+    id: 24,
+    category: 'Agile & Project Delivery',
+    question: 'What is the primary purpose of a sprint retrospective meeting in Agile Scrum?',
+    options: ['Assign annual HR compensation bands', 'Demo raw code to external vendors only', 'Approve quarterly tax audits', 'Reflect on team workflow and agree on actionable process improvements'],
+    correct: 3,
+  },
+  {
+    id: 25,
+    category: 'Networking & Protocols',
+    question: 'What standard TCP port does HTTPS traffic use by default?',
+    options: ['443', '80', '22', '5432'],
+    correct: 0,
+  },
+  {
+    id: 26,
+    category: 'Databases & Performance',
+    question: 'What trade-off typically occurs when adding many extra indexes to a heavily write-intensive database table?',
+    options: ['Reads become impossible to execute', 'Storage space drops to zero', 'Insert, update, and delete operations incur extra index-maintenance overhead', 'Foreign keys stop validating'],
+    correct: 2,
+  },
+  {
+    id: 27,
+    category: 'Logical Reasoning',
+    question: 'In a team of 5 engineers—P, Q, R, S, and T—P sits beside Q, R is at the far right end, and T sits immediately to the left of R. If S is not next to T, who sits at the far left end when all five sit in a row?',
+    options: ['T', 'S', 'Q', 'R'],
+    correct: 1,
+  },
+  {
+    id: 28,
+    category: 'Software Engineering',
+    question: 'Which SOLID principle states that classes should be open for extension but closed for modification?',
+    options: ['Single Responsibility Principle', 'Interface Segregation Principle', 'Liskov Substitution Principle', 'Open/Closed Principle'],
+    correct: 3,
+  },
+  {
+    id: 29,
+    category: 'Quantitative Aptitude',
+    question: 'A batch script takes 40 minutes at 1x concurrency. Ignoring overhead, how many minutes will it take at 4x parallel worker concurrency?',
+    options: ['10 minutes', '12 minutes', '15 minutes', '8 minutes'],
+    correct: 0,
+  },
+  {
+    id: 30,
+    category: 'Web & APIs',
+    question: 'Why does idempotency matter for payment or retryable PUT endpoints in distributed systems?',
+    options: ['It hides network errors from logs', 'It bypasses TLS handshakes', 'Repeating the exact same request yields the same side effect instead of duplicating changes', 'It forces responses into plain XML'],
+    correct: 2,
+  },
+  {
+    id: 31,
+    category: 'System Design',
+    question: 'Why are message queues (such as RabbitMQ or Kafka) commonly placed between user-facing APIs and heavy background jobs?',
+    options: ['To convert relational SQL into spreadsheets', 'To decouple services and absorb bursty workloads asynchronously', 'To disable authentication headers', 'To enforce synchronous browser blocking'],
+    correct: 1,
+  },
+  {
+    id: 32,
+    category: 'Software Testing & QA',
+    question: 'What characterizes a well-isolated unit test?',
+    options: ['It depends on live third-party production billing gateways', 'It requires manual tester mouse clicks before each assertion', 'It only runs after production releases', 'It verifies a small module deterministically with external dependencies mocked or stubbed'],
+    correct: 3,
+  },
+  {
+    id: 33,
+    category: 'Data Structures & Algorithms',
+    question: 'Which sorting algorithm divides an array in half recursively and merges sorted halves with O(n log n) guaranteed worst-case time?',
+    options: ['Merge Sort', 'Bubble Sort', 'Insertion Sort', 'Selection Sort'],
+    correct: 0,
+  },
+  {
+    id: 34,
+    category: 'Professional Workplace Practice',
+    question: 'When you discover a critical blocker two days before a scheduled release deadline, what is the best professional action?',
+    options: ['Wait until launch day before mentioning it', 'Delete unrelated unit tests so builds pass', 'Communicate the risk promptly with impact details and mitigation options to stakeholders', 'Assign the issue silently to an uninvolved teammate'],
+    correct: 2,
+  },
+  {
+    id: 35,
+    category: 'Databases & SQL',
+    question: 'Which ACID property guarantees that once a transaction is committed, its changes survive even in the event of a system crash?',
+    options: ['Atomicity', 'Durability', 'Isolation', 'Normalization'],
+    correct: 1,
+  },
+  {
+    id: 36,
+    category: 'Software Security',
+    question: 'How should user passwords be stored in an application database?',
+    options: ['Plaintext with base64 encoding', 'Encrypted using the application URL as a fixed XOR key', 'Trimmed to the first 6 characters', 'Hashed using a slow, salted cryptographic password-hashing function such as bcrypt or Argon2'],
+    correct: 3,
+  },
+  {
+    id: 37,
+    category: 'Quantitative Aptitude',
+    question: 'If 65% of 200 test cases passed on the first run and 20 more passed after a quick hotfix, what percentage of total cases now pass?',
+    options: ['75%', '70%', '80%', '85%'],
+    correct: 0,
+  },
+  {
+    id: 38,
+    category: 'Cloud & Containers',
+    question: 'What primary advantage does containerization provide across development, staging, and production environments?',
+    options: ['Eliminates the need for monitoring logs', 'Automatically rewrites legacy algorithms', 'Packages application code and dependencies consistently across hosts', 'Doubles physical CPU clock speeds'],
+    correct: 2,
+  },
+  {
+    id: 39,
+    category: 'Web & HTTP',
+    question: 'What does CORS (Cross-Origin Resource Sharing) control in modern web browsers?',
+    options: ['Font rendering smoothing inside PDF viewers', 'Whether scripts on one origin are permitted to read responses from another origin', 'Maximum monitor refresh rate', 'ZIP archive compression ratios'],
+    correct: 1,
+  },
+  {
+    id: 40,
+    category: 'Analytical Problem Solving',
+    question: 'Suppose Monitoring Alert A fires whenever Latency exceeds 500ms, and Service B triggers Alert A right after a database lock spike. What should an engineer inspect first?',
+    options: ['Employee onboarding emails', 'Office Wi-Fi printer queues', 'UI button border radius', 'Active database locks and slow queries correlating with the latency spike'],
+    correct: 3,
+  },
+  {
+    id: 41,
+    category: 'Data Structures & Algorithms',
+    question: 'Which graph traversal algorithm uses a Queue to explore all nodes at depth k before moving to depth k + 1?',
+    options: ['Breadth-First Search (BFS)', 'Depth-First Search (DFS)', 'Binary Lifting', 'Topological Post-Order'],
+    correct: 0,
+  },
+  {
+    id: 42,
+    category: 'Databases & SQL',
+    question: 'What problem does an N+1 query pattern typically cause in backend applications?',
+    options: ['Infinite client-side CSS loops', 'Duplicate DNS domain registration', 'Excessive sequential database round-trips for a single list request', 'Corrupted TLS certificates'],
+    correct: 2,
+  },
+  {
+    id: 43,
+    category: 'Software Engineering',
+    question: 'Why are environment variables commonly used to store API secrets instead of hardcoding them inside source files?',
+    options: ['Variables make loops run faster', 'Secrets stay out of version control and can differ safely per deployment environment', 'HTML requires secrets in meta tags', 'Compilers refuse strings longer than 8 bytes'],
+    correct: 1,
+  },
+  {
+    id: 44,
+    category: 'Logical Reasoning',
+    question: 'Every production deployment requires peer review approval. Pull Request #412 has not been peer reviewed yet. Which conclusion holds?',
+    options: ['Pull Request #412 must already be in production', 'Peer reviews are optional for hotfixes', 'All tests in #412 are failing', 'Pull Request #412 is not yet eligible for production deployment'],
+    correct: 3,
+  },
+  {
+    id: 45,
+    category: 'System Reliability',
+    question: 'What is the main purpose of an exponential backoff strategy when retrying failed network requests?',
+    options: ['Gradually increase wait intervals between retries to avoid overwhelming an already struggling service', 'Send retries at maximum speed in a tight loop', 'Close user sessions immediately on any warning', 'Flush browser local storage after each request'],
+    correct: 0,
+  },
 ]
+
+function hashExamSeed(seed: string): number {
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+function createExamRng(seed: string): () => number {
+  let a = hashExamSeed(seed) || 1
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function buildPersonalizedExamQuestions(seed: string, requestedCount: number): ExamQuestionItem[] {
+  const rng = createExamRng(seed)
+  const shuffledQuestions = [...IN_BROWSER_EXAM_QUESTIONS]
+  for (let i = shuffledQuestions.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[shuffledQuestions[i], shuffledQuestions[j]] = [shuffledQuestions[j], shuffledQuestions[i]]
+  }
+  const count = Math.min(Math.max(1, requestedCount), shuffledQuestions.length)
+  return shuffledQuestions.slice(0, count).map((q) => {
+    const correctAnswerText = q.options[q.correct]
+    const shuffledOptions = [...q.options]
+    for (let i = shuffledOptions.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1))
+      ;[shuffledOptions[i], shuffledOptions[j]] = [shuffledOptions[j], shuffledOptions[i]]
+    }
+    const updatedCorrect = shuffledOptions.indexOf(correctAnswerText)
+    return {
+      ...q,
+      options: shuffledOptions,
+      correct: updatedCorrect >= 0 ? updatedCorrect : 0,
+    }
+  })
+}
+
+const EXAM_STORAGE_PREFIX = 'oklut_candidate_exam_state_v1_'
+
+interface SavedExamState {
+  startedAtMs: number
+  durationMins: number
+  selectedAnswers: Record<number, number>
+  seed: string
+}
+
+function readSavedExamState(key: string): SavedExamState | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed.startedAtMs === 'number') {
+      return parsed as SavedExamState
+    }
+  } catch {
+    // ignore storage read failure
+  }
+  return null
+}
+
+function writeSavedExamState(key: string, state: SavedExamState) {
+  try {
+    localStorage.setItem(key, JSON.stringify(state))
+  } catch {
+    // ignore storage write failure
+  }
+}
+
+function clearSavedExamState(key: string) {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // ignore storage clear failure
+  }
+}
 
 // ============================================================================
 // Round 1 — Online Exam / Screening Assessment
@@ -3191,15 +3661,18 @@ function ExamRound({
   onToggleFeedback: () => void
 }) {
   const examDetails = job?.exam_details ?? null
-  const totalQuestions = examDetails?.total_questions ?? job?.total_questions ?? 5
-  const durationMins = examDetails?.duration_mins ?? job?.exam_duration_mins ?? 30
+  const totalQuestions = Math.max(1, Number(examDetails?.total_questions ?? job?.total_questions ?? 30) || 30)
+  const durationMins = Math.max(1, Number(examDetails?.duration_mins ?? job?.exam_duration_mins ?? 30) || 30)
   const totalMarks = examDetails?.total_marks ?? 100
   const passingScore = passPercentage != null ? Number(passPercentage) : examDetails?.pass_percentage ?? 60
-  const guidelines = examDetails?.guidelines ?? [
-    'Complete all questions within the allotted duration.',
-    'Switching tabs or using prohibited extensions will flag proctoring violations.',
-    'Your responses are saved securely upon submission.'
-  ]
+  const guidelines =
+    examDetails?.guidelines && examDetails.guidelines.length > 0
+      ? examDetails.guidelines
+      : [
+          'Complete all questions within the allotted duration.',
+          'Switching tabs or using prohibited extensions will flag proctoring violations.',
+          'Your responses are saved securely upon submission.',
+        ]
 
   // Find if HR scheduled a screening interview with an exam link / test link
   const screeningInterview = interviews.find((i) => {
@@ -3218,55 +3691,120 @@ function ExamRound({
 
   const roundOver = roundState === 'failed' || roundState === 'disqualified' || roundState === 'passed'
   const examStartedAt = candidate?.exam_started_at ?? null
+  const examAwaitingEvaluation =
+    candidate.exam_completed_at != null && candidate.exam_score == null
+  const examStorageKey = `${EXAM_STORAGE_PREFIX}${candidate.id}_${job?.id ?? 'default'}`
 
   const [examOpen, setExamOpen] = useState(false)
   const [examStarted, setExamStarted] = useState(false)
-  const [timeLeft, setTimeLeft] = useState(0)
+  const [startedAtMs, setStartedAtMs] = useState<number | null>(null)
+  const [attemptSeed, setAttemptSeed] = useState<string>(() => `${candidate.id}:${job?.id ?? 'default'}:initial`)
+  const [timeLeft, setTimeLeft] = useState(() => durationMins * 60)
   const [submitting, setSubmitting] = useState(false)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({})
+  const submittingRef = useRef(false)
 
-  useEffect(() => {
-    if (roundOver) {
-      setExamOpen(false)
-      setExamStarted(false)
-    }
-  }, [roundOver])
-
-  useEffect(() => {
-    if (!examStarted || !examOpen) return
-    if (timeLeft <= 0) {
-      handleFinalSubmit()
-      return
-    }
-    const t = setTimeout(() => setTimeLeft((l) => l - 1), 1000)
-    return () => clearTimeout(t)
-  }, [examStarted, timeLeft, examOpen])
-
-  const mm = String(Math.floor(timeLeft / 60)).padStart(2, '0')
-  const ss = String(timeLeft % 60).padStart(2, '0')
-
-  const handleStartExam = () => {
-    setTimeLeft(durationMins * 60)
-    setExamStarted(true)
-    onExamStarted(new Date().toISOString())
-  }
+  const examQuestions = useMemo(
+    () => buildPersonalizedExamQuestions(attemptSeed, totalQuestions),
+    [attemptSeed, totalQuestions]
+  )
 
   const handleFinalSubmit = async () => {
-    if (submitting) return
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
+    clearSavedExamState(examStorageKey)
     try {
       await Promise.resolve(onExamComplete())
       setExamOpen(false)
       setExamStarted(false)
+      setStartedAtMs(null)
       toast.success('Assessment submitted successfully! Evaluation recorded in HRMS.')
     } catch (err) {
       console.warn('Assessment submission warning:', err)
       setExamOpen(false)
       setExamStarted(false)
+      setStartedAtMs(null)
       toast.success('Assessment submitted successfully! Evaluation recorded in HRMS.')
     } finally {
       setSubmitting(false)
+      submittingRef.current = false
     }
+  }
+
+  // Restore ongoing exam timer, shuffled seed, and answers across page refreshes
+  useEffect(() => {
+    if (roundOver || candidate.exam_completed_at != null) {
+      clearSavedExamState(examStorageKey)
+      setExamOpen(false)
+      setExamStarted(false)
+      setStartedAtMs(null)
+      return
+    }
+    const saved = readSavedExamState(examStorageKey)
+    if (saved) {
+      const effectiveMins = saved.durationMins > 0 ? saved.durationMins : durationMins
+      const remaining = Math.max(0, Math.ceil((saved.startedAtMs + effectiveMins * 60 * 1000 - Date.now()) / 1000))
+      setAttemptSeed(saved.seed || `${candidate.id}:${job?.id ?? 'default'}:${saved.startedAtMs}`)
+      setSelectedAnswers(saved.selectedAnswers || {})
+      setStartedAtMs(saved.startedAtMs)
+      setTimeLeft(remaining)
+      setExamStarted(true)
+      setExamOpen(true)
+    }
+  }, [examStorageKey, roundOver, candidate.exam_completed_at, candidate.id, job?.id, durationMins])
+
+  // Persist answer selections immediately for active exam session
+  useEffect(() => {
+    if (!examStarted || !startedAtMs || roundOver || examAwaitingEvaluation) return
+    writeSavedExamState(examStorageKey, {
+      startedAtMs,
+      durationMins,
+      selectedAnswers,
+      seed: attemptSeed,
+    })
+  }, [examStarted, startedAtMs, selectedAnswers, examStorageKey, durationMins, attemptSeed, roundOver, examAwaitingEvaluation])
+
+  // Wall-clock accurate countdown timer synced to startedAtMs
+  useEffect(() => {
+    if (!examStarted || !examOpen || !startedAtMs) return
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((startedAtMs + durationMins * 60 * 1000 - Date.now()) / 1000))
+      setTimeLeft(remaining)
+      if (remaining <= 0) {
+        void handleFinalSubmit()
+        return false
+      }
+      return true
+    }
+    if (!tick()) return
+    const interval = setInterval(() => {
+      if (!tick()) clearInterval(interval)
+    }, 500)
+    return () => clearInterval(interval)
+  }, [examStarted, examOpen, startedAtMs, durationMins])
+
+  const safeTimeLeft = Math.max(0, timeLeft)
+  const mm = String(Math.floor(safeTimeLeft / 60)).padStart(2, '0')
+  const ss = String(safeTimeLeft % 60).padStart(2, '0')
+
+  const handleStartExam = () => {
+    const nowMs = Date.now()
+    const seed = `${candidate.id}:${job?.id ?? 'default'}:${nowMs}`
+    submittingRef.current = false
+    setAttemptSeed(seed)
+    setSelectedAnswers({})
+    setStartedAtMs(nowMs)
+    setTimeLeft(durationMins * 60)
+    setExamStarted(true)
+    setExamOpen(true)
+    writeSavedExamState(examStorageKey, {
+      startedAtMs: nowMs,
+      durationMins,
+      selectedAnswers: {},
+      seed,
+    })
+    onExamStarted(new Date(nowMs).toISOString())
   }
 
   const startRaw = screeningInterview?.scheduled_at || job?.exam_start_date || job?.exam_window_start || job?.exam_start_time
@@ -3274,13 +3812,9 @@ function ExamRound({
   const windowStartRaw = examDetails?.window_start || startRaw
   const windowEndRaw = examDetails?.window_end || endRaw
 
-  const examAwaitingEvaluation =
-    candidate.exam_completed_at != null && candidate.exam_score == null
-
   const handleStartAssessment = () => {
-    const startedAt = new Date().toISOString()
-    onExamStarted(startedAt)
     if (effectiveExamLink) {
+      onExamStarted(new Date().toISOString())
       const url = effectiveExamLink.startsWith('http') ? effectiveExamLink : `https://${effectiveExamLink}`
       window.open(url, '_blank', 'noopener,noreferrer')
       toast.info('Assessment launched in a new tab. Complete the test and click "Mark as Completed".')
@@ -3452,11 +3986,11 @@ function ExamRound({
         </div>
       )}
 
-      {!effectiveExamLink && (
+      {!effectiveExamLink && !examAwaitingEvaluation && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 shadow-sm">
           <div className="flex items-center gap-2">
-            <Badge variant={examStartedAt ? 'warning' : 'success'}>
-              {examStartedAt ? 'Ongoing' : 'Ready / Live'}
+            <Badge variant={examStarted || examStartedAt ? 'warning' : 'success'}>
+              {examStarted || examStartedAt ? 'Ongoing' : 'Ready / Live'}
             </Badge>
             <span className="text-xs text-muted-foreground">Exam status</span>
           </div>
@@ -3464,7 +3998,7 @@ function ExamRound({
             onClick={handleStartAssessment}
             className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shadow-sm font-semibold"
           >
-            <ClipboardList className="mr-2 h-4 w-4" /> Start In-Browser Exam
+            <ClipboardList className="mr-2 h-4 w-4" /> {examStarted ? 'Resume In-Browser Exam' : 'Start In-Browser Exam'}
           </Button>
         </div>
       )}
@@ -3478,7 +4012,7 @@ function ExamRound({
           <DialogHeader>
             <DialogTitle>Online Examination — {job?.title ?? 'Technical Assessment'}</DialogTitle>
             <DialogDescription>
-              {totalQuestions} questions · {durationMins} minutes · Cutoff {passingScore}%
+              {examQuestions.length} questions · {durationMins} minutes · Cutoff {passingScore}%
             </DialogDescription>
           </DialogHeader>
 
@@ -3486,8 +4020,8 @@ function ExamRound({
             <div className="space-y-4">
               <div className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">
                 <ul className="list-disc pl-5 space-y-1.5">
-                  <li>The timer starts as soon as you click <strong>Start Exam</strong>.</li>
-                  <li>Do not navigate away or refresh the window while the exam is active.</li>
+                  <li>You will answer <strong>{examQuestions.length} randomized questions</strong> in <strong>{durationMins} minutes</strong>.</li>
+                  <li>The timer starts as soon as you click <strong>Start Exam Now</strong> and continues accurately across page refreshes.</li>
                   <li>Answers are saved automatically as you make your selections.</li>
                 </ul>
               </div>
@@ -3499,18 +4033,20 @@ function ExamRound({
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="flex items-center justify-between rounded-lg border bg-indigo-50/70 px-4 py-3">
+              <div className="sticky top-0 z-10 flex items-center justify-between rounded-lg border bg-indigo-50/95 backdrop-blur px-4 py-3 shadow-sm">
                 <span className="text-sm font-semibold text-indigo-950 flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-indigo-600" /> Exam In Progress
+                  <FileText className="h-4 w-4 text-indigo-600" /> Exam In Progress ({Object.keys(selectedAnswers).length}/{examQuestions.length})
                 </span>
-                <span className="flex items-center gap-1.5 font-mono font-bold text-indigo-700 bg-white px-3 py-1 rounded-md border border-indigo-200">
+                <span className={`flex items-center gap-1.5 font-mono font-bold bg-white px-3 py-1 rounded-md border ${
+                  safeTimeLeft <= 60 ? 'text-red-600 border-red-200 animate-pulse' : 'text-indigo-700 border-indigo-200'
+                }`}>
                   <Timer className="h-4 w-4" /> {mm}:{ss}
                 </span>
               </div>
 
-              {/* Realistic Assessment Questions */}
+              {/* Randomized Assessment Questions */}
               <div className="space-y-5">
-                {IN_BROWSER_EXAM_QUESTIONS.map((q, qIndex) => (
+                {examQuestions.map((q, qIndex) => (
                   <div key={q.id} className="rounded-xl border bg-card p-4 space-y-3 shadow-sm">
                     <div className="flex items-start justify-between gap-2">
                       <div className="font-semibold text-sm text-slate-900 leading-snug">
@@ -3551,7 +4087,7 @@ function ExamRound({
 
               <DialogFooter className="border-t pt-4 flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">
-                  Answered: {Object.keys(selectedAnswers).length} / {IN_BROWSER_EXAM_QUESTIONS.length}
+                  Answered: {Object.keys(selectedAnswers).length} / {examQuestions.length}
                 </span>
                 <Button onClick={handleFinalSubmit} disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700 text-white">
                   {submitting ? 'Submitting...' : 'Submit Assessment'}

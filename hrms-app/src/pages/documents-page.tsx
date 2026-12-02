@@ -90,6 +90,37 @@ function statusColor(status?: string | null) {
 
 // ─── Document Card ───────────────────────────────────────────────────────────
 
+async function triggerFileDownload(fileUrl: string, docName?: string) {
+  try {
+    const ext = fileUrl.split('?')[0].split('.').pop()
+    const cleanName = (docName || 'document').trim()
+    const filename = ext && !cleanName.toLowerCase().endsWith(`.${ext.toLowerCase()}`)
+      ? `${cleanName}.${ext}`
+      : cleanName
+
+    const res = await fetch(fileUrl)
+    if (!res.ok) throw new Error('Download request failed')
+    const blob = await res.blob()
+    const blobUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = blobUrl
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500)
+    toast.success(`Downloading "${filename}"...`)
+  } catch {
+    // Fallback direct download link
+    const link = document.createElement('a')
+    link.href = fileUrl
+    link.download = docName || 'document'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  }
+}
+
 function DocumentCard({
   doc,
   showEmployee,
@@ -99,7 +130,7 @@ function DocumentCard({
   showEmployee?: boolean
   onDelete: (id: string) => void
 }) {
-  const ext = doc.file_url?.split('.').pop()?.toUpperCase() ?? 'FILE'
+  const ext = doc.file_url?.split('?')[0].split('.').pop()?.toUpperCase() ?? 'FILE'
 
   return (
     <div className="group relative flex flex-col rounded-xl border bg-card p-4 shadow-sm transition-all hover:shadow-md hover:border-primary/30">
@@ -148,10 +179,16 @@ function DocumentCard({
         <span className="text-[10px] text-muted-foreground">{formatDateTime(doc.created_at)}</span>
         <div className="flex gap-1">
           {doc.file_url && (
-            <Button asChild variant="ghost" size="icon" className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
-              <a href={doc.file_url} target="_blank" rel="noreferrer" aria-label="Download">
-                <Download className="h-3.5 w-3.5" />
-              </a>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 opacity-80 group-hover:opacity-100 transition-opacity"
+              aria-label="Download"
+              title="Download file"
+              onClick={() => triggerFileDownload(doc.file_url!, doc.name)}
+            >
+              <Download className="h-3.5 w-3.5" />
             </Button>
           )}
           <AlertDialog>
@@ -468,20 +505,20 @@ function UploadDialog({
               id="upload-doc-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={isProjectMode ? 'e.g. Sprint 3 Deliverable' : 'e.g. Offer Letter'}
+              placeholder={isProjectMode ? 'e.g. Sprint 3 Deliverable' : 'e.g. Offer Letter, Salary Sheet, Agreement'}
               required
             />
           </div>
 
           {/* Doc type */}
           <div className="space-y-2">
-            <Label>Document Type</Label>
+            <Label>Document Type (File Format)</Label>
             <Select value={docType || '__none__'} onValueChange={(v) => setDocType(v === '__none__' ? '' : v)}>
               <SelectTrigger id="upload-doc-type">
-                <SelectValue placeholder="Select type" />
+                <SelectValue placeholder="Select format (Word, Excel, PDF...)" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">— Select type —</SelectItem>
+                <SelectItem value="__none__">— Select format —</SelectItem>
                 {docTypes.map((t) => (
                   <SelectItem key={t} value={t}>{t}</SelectItem>
                 ))}
@@ -516,7 +553,25 @@ function UploadDialog({
               id="upload-file-input"
               type="file"
               required
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const picked = e.target.files?.[0] ?? null
+                setFile(picked)
+                if (picked) {
+                  const ext = picked.name.split('.').pop()?.toLowerCase() || ''
+                  if (!name.trim()) {
+                    setName(picked.name.replace(/\.[^/.]+$/, ''))
+                  }
+                  if (!docType) {
+                    if (ext === 'doc' || ext === 'docx') setDocType('Word (.doc / .docx)')
+                    else if (ext === 'xls' || ext === 'xlsx') setDocType('Excel (.xls / .xlsx)')
+                    else if (ext === 'pdf') setDocType('PDF (.pdf)')
+                    else if (ext === 'ppt' || ext === 'pptx') setDocType('PowerPoint (.ppt / .pptx)')
+                    else if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) setDocType('Image (.jpg / .png)')
+                    else if (ext === 'csv' || ext === 'txt') setDocType('CSV / Text (.csv / .txt)')
+                    else if (ext === 'zip' || ext === 'rar') setDocType('Archive (.zip)')
+                  }
+                }
+              }}
               className="cursor-pointer"
             />
             {file && (

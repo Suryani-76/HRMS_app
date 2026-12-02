@@ -19,6 +19,36 @@ import { Car, ExternalLink, QrCode } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useEmployees } from '@/hooks/use-queries'
 
+function computeIncidentPenalty(assetType?: string, incidentType?: string, prevIdLosses = 0): number {
+  const aType = (assetType || '').toLowerCase()
+  const iType = (incidentType || '').toLowerCase()
+
+  if (aType === 'id card') {
+    if (iType === 'lost') {
+      if (prevIdLosses === 0) return 500
+      if (prevIdLosses === 1) return 700
+      return 1000
+    }
+    if (iType === 'stolen') return 500
+    if (iType === 'damaged') return 300
+  }
+  if (aType === 'laptop') {
+    if (iType === 'lost' || iType === 'stolen') return 25000
+    if (iType === 'damaged') return 5000
+  }
+  if (aType === 'charger') {
+    if (iType === 'lost' || iType === 'stolen') return 2500
+    if (iType === 'damaged') return 1500
+  }
+  if (aType === 'mobile device') {
+    if (iType === 'lost' || iType === 'stolen') return 15000
+    if (iType === 'damaged') return 4000
+  }
+  if (iType === 'lost' || iType === 'stolen') return 2000
+  if (iType === 'damaged') return 1000
+  return 0
+}
+
 export default function AssetsPage() {
   const { isManager, employee } = useAuth()
   const { data: queryEmployees = [] } = useEmployees()
@@ -41,6 +71,7 @@ export default function AssetsPage() {
   const [incidentAssetId, setIncidentAssetId] = useState('')
   const [incidentType, setIncidentType] = useState('Lost')
   const [incidentReport, setIncidentReport] = useState('')
+  const [customPenalty, setCustomPenalty] = useState<string>('')
   
   const loadData = async () => {
     setLoading(true)
@@ -123,22 +154,21 @@ export default function AssetsPage() {
     e.preventDefault()
     if (!incidentAssetId) return
     const asset = assets.find(a => a.id === incidentAssetId)
-    if (!asset || !asset.assigned_to) return
-
-    let penalty = 0
-    if (incidentType === 'Lost' && asset.type === 'ID Card') {
-      const prevLosses = incidents.filter(i => i.employee_id === asset.assigned_to && i.incident_type === 'Lost' && i.asset?.type === 'ID Card').length
-      if (prevLosses === 0) penalty = 500
-      else if (prevLosses === 1) penalty = 700
-      else penalty = 0 // HR discretion
-    } else if (incidentType === 'Lost' && asset.type === 'Laptop') {
-      penalty = 25000
+    if (!asset) return
+    const targetEmployeeId = asset.assigned_to || employee?.id
+    if (!targetEmployeeId) {
+      toast.error('Selected asset has no assigned employee.')
+      return
     }
+
+    const prevLosses = incidents.filter(i => i.employee_id === targetEmployeeId && i.incident_type === 'Lost' && i.asset?.type === 'ID Card').length
+    const defaultPenalty = computeIncidentPenalty(asset.type, incidentType, prevLosses)
+    const penalty = isManager && customPenalty.trim() !== '' ? Math.max(0, Number(customPenalty) || 0) : defaultPenalty
 
     try {
       const { error } = await supabase.from('asset_incidents').insert({
         asset_id: incidentAssetId,
-        employee_id: asset.assigned_to,
+        employee_id: targetEmployeeId,
         incident_type: incidentType,
         report: incidentReport,
         penalty_charge: penalty,
@@ -152,10 +182,11 @@ export default function AssetsPage() {
 
       await supabase.from('assets').update({ status: incidentType }).eq('id', incidentAssetId)
 
-      toast.success('Incident reported. A penalty may be applicable.')
+      toast.success(`Incident reported. Applicable penalty: ₹${penalty.toLocaleString('en-IN')}`)
       setIncidentDialog(false)
       setIncidentAssetId('')
       setIncidentReport('')
+      setCustomPenalty('')
       loadData()
     } catch (err: any) {
       toast.error(err.message || 'Failed to report incident')
@@ -295,7 +326,12 @@ Date:               ______________________
                   </tr>
                 </thead>
                 <tbody>
-                  {incidents.map((i) => (
+                  {incidents.map((i) => {
+                    const displayPenalty =
+                      i.penalty_charge > 0
+                        ? i.penalty_charge
+                        : computeIncidentPenalty(i.asset?.type, i.incident_type, 0)
+                    return (
                     <tr key={i.id} className="border-b last:border-0">
                       <td className="px-4 py-3 font-medium">{i.asset?.type} ({i.asset?.serial_number})</td>
                       {isManager && (
@@ -305,14 +341,14 @@ Date:               ______________________
                         <span className="text-red-600 font-semibold">{i.incident_type}</span>
                       </td>
                       <td className="px-4 py-3 font-mono">
-                        {i.penalty_charge === 0 && i.asset?.type === 'ID Card' && i.incident_type === 'Lost' ? 'HR Discretion' : `₹${i.penalty_charge}`}
+                        ₹{displayPenalty.toLocaleString('en-IN')}
                       </td>
                       <td className="px-4 py-3"><StatusPill status={i.status.toLowerCase()} /></td>
                       {isManager && (
                         <td className="px-4 py-3 text-right">
                           <div className="flex justify-end gap-2">
                             {(i.asset?.type === 'Laptop' || i.asset?.type === 'ID Card') && (
-                              <Button size="sm" variant="secondary" onClick={() => printAcknowledgement(i)}>Print Form</Button>
+                              <Button size="sm" variant="secondary" onClick={() => printAcknowledgement({ ...i, penalty_charge: displayPenalty })}>Print Form</Button>
                             )}
                             {i.status === 'Pending' && (
                               <Button size="sm" variant="outline" onClick={() => resolveIncident(i.id)}>Resolve</Button>
@@ -321,7 +357,7 @@ Date:               ______________________
                         </td>
                       )}
                     </tr>
-                  ))}
+                  )})}
                   {incidents.length === 0 && (
                     <tr>
                       <td colSpan={isManager ? 6 : 5} className="text-center py-6 text-muted-foreground">No incidents reported.</td>
@@ -411,9 +447,35 @@ Date:               ______________________
               <Label>Report Details</Label>
               <Textarea value={incidentReport} onChange={e => setIncidentReport(e.target.value)} rows={3} placeholder="Please provide details..." />
             </div>
-            <p className="text-xs text-muted-foreground border-t pt-2">
-              Note: A penalty charge may be levied according to company policy for lost/damaged items.
-            </p>
+            {(() => {
+              const selectedAsset = assets.find((a) => a.id === incidentAssetId)
+              const estPenalty = selectedAsset ? computeIncidentPenalty(selectedAsset.type, incidentType, 0) : 0
+              return (
+                <div className="space-y-2 border-t pt-2">
+                  {selectedAsset && (
+                    <div className="flex items-center justify-between text-xs bg-amber-50 border border-amber-200 rounded-md px-3 py-2 text-amber-900">
+                      <span>Standard Policy Penalty ({selectedAsset.type} · {incidentType}):</span>
+                      <span className="font-mono font-bold">₹{estPenalty.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  {isManager && (
+                    <div className="space-y-1">
+                      <Label className="text-xs">Penalty Amount (₹) — Optional HR Override</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        placeholder={String(estPenalty || 0)}
+                        value={customPenalty}
+                        onChange={(e) => setCustomPenalty(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Note: A penalty charge is levied according to company policy for lost, stolen, or damaged assets.
+                  </p>
+                </div>
+              )
+            })()}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIncidentDialog(false)}>Cancel</Button>
               <Button type="submit" variant="destructive">Submit Report</Button>

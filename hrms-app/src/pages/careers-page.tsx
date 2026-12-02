@@ -165,8 +165,8 @@ export default function CareersPage() {
     <div className="min-h-screen bg-slate-50 font-sans selection:bg-indigo-100 selection:text-indigo-900 flex flex-col">
       {/* Navigation */}
       <nav className="sticky top-0 z-50 w-full border-b bg-white/80 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Logo size="lg" />
+        <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
+          <Logo size="sm" />
           <div className="flex items-center gap-4">
             <a href="#jobs" className="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors hidden sm:block">View Openings</a>
             <Link to="/login">

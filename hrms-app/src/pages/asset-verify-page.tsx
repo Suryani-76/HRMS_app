@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams, useParams, Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/features/auth/auth-context'
 import type { Employee } from '@/lib/database.types'
 import {
   generateLaptopCode,
@@ -30,16 +31,21 @@ import {
   ExternalLink,
   QrCode,
   Upload,
+  ShieldAlert,
 } from 'lucide-react'
 
 export default function AssetVerifyPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const params = useParams<{ code?: string }>()
+  const { user, employee, isManager, loading: authLoading } = useAuth()
 
-  const initialCode = params.code || searchParams.get('code') || searchParams.get('scan') || 'LP-2026-136'
+  const myLaptopCode = employee?.employee_code ? generateLaptopCode(employee.employee_code) : ''
+  const hasExplicitCode = Boolean(params.code || searchParams.get('code') || searchParams.get('scan'))
+  const initialCode = params.code || searchParams.get('code') || searchParams.get('scan') || myLaptopCode || (isManager ? 'LP-2026-136' : '')
   const [inputCode, setInputCode] = useState(initialCode)
   const [searchedCode, setSearchedCode] = useState(initialCode)
   const [loading, setLoading] = useState(false)
+  const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null)
   const [barcodeViewMode, setBarcodeViewMode] = useState<'qr' | '1d'>('qr')
 
   const [assetDetails, setAssetDetails] = useState<{
@@ -62,7 +68,17 @@ export default function AssetVerifyPage() {
     const raw = (cleanCode || queryCode).trim()
     if (!raw) return
 
+    if (authLoading) return
+
+    // Enforce authorization: only HR/Admin/Managers can inspect any employee's asset QR
+    if (!user) {
+      setAssetDetails(null)
+      setAccessDeniedMessage('Authorization Required: Please sign in to the HRMS portal to view asset QR details.')
+      return
+    }
+
     setLoading(true)
+    setAccessDeniedMessage(null)
     setSearchedCode(cleanCode || raw)
 
     try {
@@ -91,6 +107,44 @@ export default function AssetVerifyPage() {
           if (q.endsWith(String(num)) || q === String(num) || (cleanQ && (cleanQ.endsWith(String(num)) || cleanQ === String(num)))) return true
           return false
         }) || null
+      }
+
+      // Restrict regular employees to ONLY their own assigned asset QR code & details
+      if (!isManager) {
+        if (!employee) {
+          setAssetDetails(null)
+          setAccessDeniedMessage('Access Restricted: Only authorized HR/Admin personnel or the assigned employee can view asset QR details.')
+          setLoading(false)
+          return
+        }
+
+        const isOwnMatched = matchedEmp
+          ? matchedEmp.id === employee.id ||
+            (employee.employee_code && matchedEmp.employee_code?.toLowerCase() === employee.employee_code.toLowerCase()) ||
+            (employee.email && matchedEmp.email?.toLowerCase() === employee.email.toLowerCase())
+          : false
+
+        const ownNum = extractEmployeeNumber(employee.employee_code)
+        const queryNum = extractEmployeeNumber(raw)
+        const queryLower = raw.toLowerCase()
+        const ownLpLower = generateLaptopCode(employee.employee_code).toLowerCase()
+        const ownCodeLower = (employee.employee_code || '').toLowerCase()
+        const isOwnQuery =
+          queryLower === ownLpLower ||
+          (ownCodeLower && queryLower === ownCodeLower) ||
+          queryLower === (employee.email || '').toLowerCase() ||
+          queryNum === ownNum
+
+        if (matchedEmp ? !isOwnMatched : !isOwnQuery) {
+          setAssetDetails(null)
+          setAccessDeniedMessage('Access Restricted: You can only view your own assigned asset QR code and details. Access to other employees\' QR codes requires HR/Admin authorization.')
+          toast.error('Unauthorized: You can only view your own asset QR code.')
+          setLoading(false)
+          return
+        }
+
+        // Force matchedEmp to own employee record so non-managers never see foreign data
+        matchedEmp = employee
       }
 
       // If matched an actual employee in DB
@@ -182,10 +236,19 @@ export default function AssetVerifyPage() {
   }
 
   useEffect(() => {
+    if (authLoading) return
+    if (!isManager && !hasExplicitCode && myLaptopCode) {
+      setInputCode(myLaptopCode)
+      lookupAsset(myLaptopCode)
+      return
+    }
     if (initialCode) {
       lookupAsset(initialCode)
+    } else if (myLaptopCode) {
+      setInputCode(myLaptopCode)
+      lookupAsset(myLaptopCode)
     }
-  }, [initialCode])
+  }, [initialCode, authLoading, isManager, myLaptopCode, hasExplicitCode])
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -317,30 +380,52 @@ export default function AssetVerifyPage() {
               </label>
             </div>
 
-            {/* Quick Test Chips */}
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 pt-1">
-              <span>Quick lookup:</span>
-              {(['LP-2026-136', 'LP-2026-093', 'LP-2026-094', 'LP-2026-131'] as const).map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => {
-                    setInputCode(chip)
-                    setSearchParams({ code: chip })
-                    lookupAsset(chip)
-                  }}
-                  className={`font-mono px-2 py-0.5 rounded border transition-colors ${
-                    searchedCode === chip
-                      ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
+            {/* Quick Test Chips (HR/Admin/Manager see directory shortcuts; employees see only their own asset code) */}
+            {user && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 pt-1">
+                <span>{isManager ? 'Quick lookup:' : 'My assigned asset:'}</span>
+                {(isManager
+                  ? (['LP-2026-136', 'LP-2026-093', 'LP-2026-094', 'LP-2026-131'] as const)
+                  : (myLaptopCode ? [myLaptopCode] : [])
+                ).map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      setInputCode(chip)
+                      setSearchParams({ code: chip })
+                      lookupAsset(chip)
+                    }}
+                    className={`font-mono px-2 py-0.5 rounded border transition-colors ${
+                      searchedCode === chip
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
           </form>
         </Card>
+
+        {accessDeniedMessage && (
+          <Card className="border-rose-200 bg-rose-50/80 rounded-2xl p-6 text-center space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+              <ShieldAlert className="h-6 w-6" />
+            </div>
+            <h3 className="text-sm font-bold text-rose-900">Access Restricted</h3>
+            <p className="text-xs text-rose-700 max-w-md mx-auto">{accessDeniedMessage}</p>
+            {!user && (
+              <Link to="/login">
+                <Button size="sm" className="mt-2 bg-rose-600 hover:bg-rose-700 text-white text-xs">
+                  Sign In to HRMS
+                </Button>
+              </Link>
+            )}
+          </Card>
+        )}
 
         {/* Results Card with ALL 5 Details Requested */}
         {assetDetails ? (

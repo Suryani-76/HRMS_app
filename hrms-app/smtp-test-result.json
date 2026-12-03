@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-03T09:01:07.101Z",
+  "testedAt": "2026-12-03T09:05:59.994Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+213ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Thu, 03 Dec 2026 14:31:10 +0530 ",
+    "[+794ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Thu, 03 Dec 2026 14:36:03 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,61 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 213,
-  "totalTimeMs": 355,
+  "connectionTimeMs": 794,
+  "totalTimeMs": 4037,
   "recentAuditLogs": [
+    {
+      "id": "9f3e2b76-eca3-4c63-bdf5-6ba22c4478e5",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "suryani@nygenx.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-WIZXOX",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-03T09:03:56.058Z",
+        "subject": "OKLUT - Official Offer Letter Released for Open Position"
+      },
+      "created_at": "2026-12-03T09:03:59.344107+00:00"
+    },
+    {
+      "id": "82cd45fb-7010-4e91-829d-577e689b6002",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "suryani@nygenx.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-WIZXOX",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-03T09:02:29.632Z",
+        "subject": "OKLUT Recruitment - Documents Approved for Selected Position"
+      },
+      "created_at": "2026-12-03T09:02:32.875761+00:00"
+    },
+    {
+      "id": "6e766eb4-cd06-42c7-927f-6057403058df",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "suryani@nygenx.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-WIZXOX",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-03T09:02:29.608Z",
+        "subject": "OKLUT Recruitment - Documents Approved for Open Position"
+      },
+      "created_at": "2026-12-03T09:02:32.866952+00:00"
+    },
+    {
+      "id": "e67a4ca7-282b-4b5f-9409-e6fa44dfd114",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "suryani@nygenx.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-WIZXOX",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-03T09:02:29.118Z",
+        "subject": "OKLUT Recruitment - Documents Approved for Open Position"
+      },
+      "created_at": "2026-12-03T09:02:32.352303+00:00"
+    },
     {
       "id": "0774a50d-a3d7-41c9-b20d-85e67998d9bc",
       "action": "EMAIL_SENT",
@@ -117,58 +169,6 @@
         "subject": "🏆 Stage Cleared: You passed Technical (Open Position) — OKLUT"
       },
       "created_at": "2026-12-03T08:51:26.343786+00:00"
-    },
-    {
-      "id": "303edfcd-7b40-45fa-bc6c-046035083b72",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "suryani@nygenx.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:51:20.586Z",
-        "subject": "🏆 Stage Cleared: You passed Technical (Selected Position) — OKLUT"
-      },
-      "created_at": "2026-12-03T08:51:23.963408+00:00"
-    },
-    {
-      "id": "271240c1-85ae-453e-aa7d-57ed310207a6",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "suryani@nygenx.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:51:11.846Z",
-        "subject": "🏆 Stage Cleared: You passed Technical (Open Position) — OKLUT"
-      },
-      "created_at": "2026-12-03T08:51:15.067835+00:00"
-    },
-    {
-      "id": "32129a12-c0c3-4f7f-96ea-8e0a9d3e8916",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "suryani@nygenx.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:51:10.880Z",
-        "subject": "🏆 Stage Cleared: You passed Technical (Selected Position) — OKLUT"
-      },
-      "created_at": "2026-12-03T08:51:14.233956+00:00"
-    },
-    {
-      "id": "189d9728-4a59-467a-b708-3fa196ac5223",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "suryani@nygenx.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:50:13.434Z",
-        "subject": "OKLUT Interview Scheduled - Technical (Open Position)"
-      },
-      "created_at": "2026-12-03T08:50:16.695756+00:00"
     }
   ]
 }

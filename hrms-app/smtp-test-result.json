@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-03T05:54:43.361Z",
+  "testedAt": "2026-12-03T06:00:49.739Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+124ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Thu, 03 Dec 2026 11:24:46 +0530 ",
+    "[+152ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Thu, 03 Dec 2026 11:30:52 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -36,8 +36,8 @@
   "error": null,
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 124,
-  "totalTimeMs": 271,
+  "connectionTimeMs": 152,
+  "totalTimeMs": 321,
   "recentAuditLogs": [
     {
       "id": "7e51ac94-3dbf-4c33-9eb8-f366ee612e79",

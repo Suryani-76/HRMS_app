@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { format, subDays } from 'date-fns'
+import { isJobClosingDateExpired } from '@/lib/format'
 import { fetchEmployees } from './employees'
 import { fetchDepartments } from './departments'
 
@@ -91,7 +92,7 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
     // Open jobs
     supabase
       .from('job_openings')
-      .select('id', { count: 'exact', head: true })
+      .select('id, description')
       .or('status.eq.Open,status.eq.open'),
     // Total candidates in pipeline
     supabase
@@ -212,14 +213,18 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
   }
 
   // Open jobs count with fallback to non-closed jobs if filter failed
-  let openJobsCount = openJobsRes?.count ?? 0
+  let openJobsCount = Array.isArray(openJobsRes?.data)
+    ? openJobsRes.data.filter((job: { description?: string | null }) => !isJobClosingDateExpired(job.description)).length
+    : (openJobsRes?.count ?? 0)
   if (openJobsCount === 0 && openJobsRes?.error) {
     try {
-      const { count: allJobs } = await supabase
+      const { data: allJobs } = await supabase
         .from('job_openings')
-        .select('id', { count: 'exact', head: true })
+        .select('id, description')
         .neq('status', 'Closed')
-      openJobsCount = allJobs ?? 0
+      openJobsCount = Array.isArray(allJobs)
+        ? allJobs.filter((job: { description?: string | null }) => !isJobClosingDateExpired(job.description)).length
+        : 0
     } catch {}
   }
 

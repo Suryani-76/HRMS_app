@@ -22,6 +22,9 @@ import {
   daysBetween,
   todayISO,
   toDateInput,
+  extractJobClosingDate,
+  isClosingDatePassed,
+  isJobClosingDateExpired,
 } from '@/lib/format'
 
 describe('formatDate', () => {
@@ -191,6 +194,30 @@ describe('isToday', () => {
   })
 })
 
+describe('job closing date helpers', () => {
+  it('extracts closing date tag from description', () => {
+    expect(extractJobClosingDate('[Last Date: 2026-11-25]\nFull stack role')).toBe('2026-11-25')
+    expect(extractJobClosingDate('Full stack role without tag')).toBeNull()
+    expect(extractJobClosingDate(null)).toBeNull()
+  })
+
+  it('keeps opening active on the closing date and expires it once exceeded', () => {
+    const refDec3 = new Date('2026-12-03T14:55:00')
+    expect(isClosingDatePassed('2026-11-25', refDec3)).toBe(true)
+    expect(isClosingDatePassed('2026-11-28', refDec3)).toBe(true)
+    expect(isClosingDatePassed('2026-12-03', refDec3)).toBe(false)
+    expect(isClosingDatePassed('2026-12-04', refDec3)).toBe(false)
+    expect(isClosingDatePassed(null, refDec3)).toBe(false)
+  })
+
+  it('detects expired job descriptions cleanly', () => {
+    const refDec3 = new Date('2026-12-03T14:55:00')
+    expect(isJobClosingDateExpired('[Last Date: 2026-11-25]\nRole desc', refDec3)).toBe(true)
+    expect(isJobClosingDateExpired('[Last Date: 2026-12-03]\nRole desc', refDec3)).toBe(false)
+    expect(isJobClosingDateExpired('Role desc without closing date', refDec3)).toBe(false)
+  })
+})
+
 describe('daysBetween', () => {
   it('returns 1 for the same day (inclusive)', () => {
     expect(daysBetween('2024-06-15', '2024-06-15')).toBe(1)
@@ -218,6 +245,30 @@ describe('todayISO', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+})
+
+describe('job closing date helpers', () => {
+  it('extracts closing date tag from description', () => {
+    expect(extractJobClosingDate('[Last Date: 2026-11-25]\nFull stack role')).toBe('2026-11-25')
+    expect(extractJobClosingDate('Full stack role without tag')).toBeNull()
+    expect(extractJobClosingDate(null)).toBeNull()
+  })
+
+  it('keeps opening active on the closing date and expires it once exceeded', () => {
+    const refDec3 = new Date('2026-12-03T14:55:00')
+    expect(isClosingDatePassed('2026-11-25', refDec3)).toBe(true)
+    expect(isClosingDatePassed('2026-11-28', refDec3)).toBe(true)
+    expect(isClosingDatePassed('2026-12-03', refDec3)).toBe(false)
+    expect(isClosingDatePassed('2026-12-04', refDec3)).toBe(false)
+    expect(isClosingDatePassed(null, refDec3)).toBe(false)
+  })
+
+  it('detects expired job descriptions cleanly', () => {
+    const refDec3 = new Date('2026-12-03T14:55:00')
+    expect(isJobClosingDateExpired('[Last Date: 2026-11-25]\nRole desc', refDec3)).toBe(true)
+    expect(isJobClosingDateExpired('[Last Date: 2026-12-03]\nRole desc', refDec3)).toBe(false)
+    expect(isJobClosingDateExpired('Role desc without closing date', refDec3)).toBe(false)
   })
 })
 
@@ -255,5 +306,29 @@ describe('timeAgo', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+})
+
+describe('job closing date helpers', () => {
+  it('extracts closing date tag from description', () => {
+    expect(extractJobClosingDate('[Last Date: 2026-11-25]\nFull stack role')).toBe('2026-11-25')
+    expect(extractJobClosingDate('Full stack role without tag')).toBeNull()
+    expect(extractJobClosingDate(null)).toBeNull()
+  })
+
+  it('keeps opening active on the closing date and expires it once exceeded', () => {
+    const refDec3 = new Date('2026-12-03T14:55:00')
+    expect(isClosingDatePassed('2026-11-25', refDec3)).toBe(true)
+    expect(isClosingDatePassed('2026-11-28', refDec3)).toBe(true)
+    expect(isClosingDatePassed('2026-12-03', refDec3)).toBe(false)
+    expect(isClosingDatePassed('2026-12-04', refDec3)).toBe(false)
+    expect(isClosingDatePassed(null, refDec3)).toBe(false)
+  })
+
+  it('detects expired job descriptions cleanly', () => {
+    const refDec3 = new Date('2026-12-03T14:55:00')
+    expect(isJobClosingDateExpired('[Last Date: 2026-11-25]\nRole desc', refDec3)).toBe(true)
+    expect(isJobClosingDateExpired('[Last Date: 2026-12-03]\nRole desc', refDec3)).toBe(false)
+    expect(isJobClosingDateExpired('Role desc without closing date', refDec3)).toBe(false)
   })
 })

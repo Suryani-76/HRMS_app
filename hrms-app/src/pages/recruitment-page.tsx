@@ -1,5 +1,7 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '@/lib/queryKeys'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { Briefcase, Plus, Loader2, Pencil, Trash2, CalendarClock, FileText, Mail, ExternalLink, Copy, Eye, Search, Phone, User, Sparkles, MessageSquare, Upload, CheckCircle2, XCircle, Star, Download, UserCheck, Clock, ChevronDown, ChevronUp, Paperclip, FileCheck } from 'lucide-react'
@@ -74,15 +76,26 @@ import {
   useDepartments,
 } from '@/hooks/use-queries'
 import { useAuth } from '@/features/auth/auth-context'
-import { formatDate, formatDateTime, formatCurrency, getMaxDobForAge, isMinimumAge } from '@/lib/format'
+import {
+  formatDate,
+  formatDateTime,
+  formatCurrency,
+  getMaxDobForAge,
+  isMinimumAge,
+  extractJobClosingDate,
+  isClosingDatePassed,
+  isJobClosingDateExpired,
+} from '@/lib/format'
 
 function JobsTab() {
   const { isManager } = useAuth()
+  const queryClient = useQueryClient()
   const { data: jobs = [], isLoading } = useJobOpenings()
   const { data: departments = [] } = useDepartments()
   const create = useCreateJobOpening()
   const update = useUpdateJobOpening()
   const del = useDeleteJobOpening()
+  const syncedExpiredIdsRef = useRef<Set<string>>(new Set())
 
   const [dialog, setDialog] = useState(false)
   const [editing, setEditing] = useState<{ id: string } | null>(null)
@@ -101,6 +114,39 @@ function JobsTab() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
 
+  const getEffectiveJobStatus = (j: { status?: string | null; published?: boolean; description?: string | null }) => {
+    const baseStatus = j.status ?? (j.published ? 'Open' : 'closed')
+    if ((baseStatus === 'Open' || baseStatus === 'open') && isJobClosingDateExpired(j.description)) {
+      return 'Closed'
+    }
+    return baseStatus
+  }
+
+  useEffect(() => {
+    if (!isManager || jobs.length === 0) return
+    const expiredOpenIds = jobs
+      .filter((j) => {
+        const isOpenInDb = j.status === 'Open' || j.published === true
+        return isOpenInDb && isJobClosingDateExpired(j.description) && !syncedExpiredIdsRef.current.has(j.id)
+      })
+      .map((j) => j.id)
+
+    if (expiredOpenIds.length === 0) return
+    expiredOpenIds.forEach((id) => syncedExpiredIdsRef.current.add(id))
+
+    void (async () => {
+      try {
+        const { error } = await supabase
+          .from('job_openings')
+          .update({ status: 'Closed', published: false })
+          .in('id', expiredOpenIds)
+        if (!error) {
+          queryClient.invalidateQueries({ queryKey: queryKeys.jobOpenings })
+        }
+      } catch {}
+    })()
+  }, [isManager, jobs, queryClient])
+
   const filteredJobs = useMemo(() => {
     return jobs.filter((j) => {
       const q = searchQuery.toLowerCase().trim()
@@ -112,15 +158,16 @@ function JobsTab() {
         generateJobCode(j).toLowerCase().includes(q) ||
         generateReferralCode(j).toLowerCase().includes(q)
 
+      const effectiveStatus = getEffectiveJobStatus(j)
       const matchesStatus =
         statusFilter === 'all' ||
-        (statusFilter === 'Open' ? (j.status === 'Open' || (!j.status && j.published)) : j.status === statusFilter)
+        effectiveStatus === statusFilter
 
       return matchesSearch && matchesStatus
     })
   }, [jobs, searchQuery, statusFilter])
 
-  const openDialog = (j?: { id: string; title: string; department_id?: string | null; location?: string | null; openings_count: number; employment_type?: string | null; description?: string | null; requirements?: string | null; status?: string | null }) => {
+  const openDialog = (j?: { id: string; title: string; department_id?: string | null; location?: string | null; openings_count: number; employment_type?: string | null; description?: string | null; requirements?: string | null; status?: string | null; published?: boolean }) => {
     setEditing(j ? { id: j.id } : null)
     setTitle(j?.title ?? '')
     setDept(j?.department_id ?? '')
@@ -128,11 +175,11 @@ function JobsTab() {
     setCount(String(j?.openings_count ?? 1))
     setType(j?.employment_type ?? 'Full-time')
     const desc = j?.description ?? ''
-    const match = desc.match(/\[Last Date: (.*?)\]/)
-    setLastDate(match ? match[1] : '')
+    setLastDate(extractJobClosingDate(desc) ?? '')
     setDescription(desc.replace(/\[Last Date: .*?\]\n?/, '').trim())
     setRequirements(j?.requirements ?? '')
-    setStatus(j?.status ?? 'Open')
+    const effective = j ? getEffectiveJobStatus(j) : 'Open'
+    setStatus(effective === 'closed' ? 'Closed' : effective)
     setDialog(true)
   }
 
@@ -225,6 +272,10 @@ function JobsTab() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim()) return
+    if (status === 'Open' && lastDate && isClosingDatePassed(lastDate)) {
+      toast.error('Last Date to Apply has already passed. Choose today or a future date, or change Status to Closed.')
+      return
+    }
     const payload = {
       title: title.trim(),
       department_id: dept || undefined,
@@ -312,7 +363,7 @@ function JobsTab() {
                     {j.department?.name ?? 'General'} · {j.location ?? 'Remote'} · {j.employment_type ?? 'Full-time'}
                   </p>
                 </div>
-                <StatusPill status={j.status ?? (j.published ? 'Open' : 'closed')} />
+                <StatusPill status={getEffectiveJobStatus(j)} />
               </div>
               <div className="mb-3 flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-700/20">
@@ -324,9 +375,20 @@ function JobsTab() {
               </div>
               <div className="mb-3 flex flex-col gap-1 text-[11px] font-medium text-muted-foreground">
                 <div className="flex items-center gap-1"><CalendarClock className="h-3 w-3" /> Posted: {new Date(j.created_at).toLocaleDateString()}</div>
-                {j.description?.match(/\[Last Date: (.*?)\]/) && (
-                  <div className="flex items-center gap-1 text-red-600/80"><CalendarClock className="h-3 w-3" /> Last Date: {new Date(j.description.match(/\[Last Date: (.*?)\]/)![1]).toLocaleDateString()}</div>
-                )}
+                {(() => {
+                  const closingDateStr = extractJobClosingDate(j.description)
+                  const isExpired = isJobClosingDateExpired(j.description)
+                  return closingDateStr ? (
+                    <div className="flex items-center gap-1 text-red-600/80">
+                      <CalendarClock className="h-3 w-3" /> Last Date: {new Date(closingDateStr).toLocaleDateString()}
+                      {isExpired && (
+                        <span className="ml-1 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                          Closed (Expired)
+                        </span>
+                      )}
+                    </div>
+                  ) : null
+                })()}
               </div>
               {(() => {
                 const cleanDesc = j.description ? j.description.replace(/\[Last Date: .*?\]\n?/, '').trim() : ''
@@ -1050,10 +1112,20 @@ function CandidatesTab() {
   const [resumeUrl, setResumeUrl] = useState('')
   const [directDocsMode, setDirectDocsMode] = useState(false)
   const maxDob18 = getMaxDobForAge(18)
+  const activeSelectableJobs = useMemo(
+    () => jobs.filter((j) => (j.status === 'Open' || (!j.status && j.published)) && !isJobClosingDateExpired(j.description)),
+    [jobs]
+  )
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!name.trim() || !email.trim()) return
+
+    const selectedJobForCand = jobId ? jobs.find((j) => j.id === jobId) : undefined
+    if (selectedJobForCand && (selectedJobForCand.status === 'Closed' || isJobClosingDateExpired(selectedJobForCand.description))) {
+      toast.error('Cannot add candidate to this opening because its closing date has passed.')
+      return
+    }
 
     if (!dob || !isMinimumAge(dob, 18)) {
       toast.error('Candidate must be at least 18 years old. Please select a valid Date of Birth.')
@@ -1923,11 +1995,14 @@ function CandidatesTab() {
                 <Select value={jobId || undefined} onValueChange={setJobId}>
                   <SelectTrigger><SelectValue placeholder="Select opening" /></SelectTrigger>
                   <SelectContent>
-                    {jobs.map((j) => (
+                    {activeSelectableJobs.map((j) => (
                       <SelectItem key={j.id} value={j.id}>{j.title}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {activeSelectableJobs.length === 0 && (
+                  <p className="text-[11px] text-muted-foreground">No active open positions available (expired openings are closed).</p>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">

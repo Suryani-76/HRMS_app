@@ -109,3 +109,58 @@ export function isMinimumAge(dobStr?: string | null, minYears = 18): boolean {
   const cutoff = new Date(today.getFullYear() - minYears, today.getMonth(), today.getDate())
   return dobDate <= cutoff
 }
+
+export function extractJobClosingDate(description?: string | null): string | null {
+  if (!description) return null
+  const match = description.match(/\[Last Date:\s*([^\]]+)\]/i)
+  const raw = match?.[1]?.trim()
+  return raw || null
+}
+
+function normalizeDateString(rawDate?: string | null): string | null {
+  if (!rawDate) return null
+  const trimmed = rawDate.trim()
+  if (!trimmed) return null
+
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/)
+  if (isoMatch) {
+    const [, yStr, mStr, dStr] = isoMatch
+    const y = Number(yStr)
+    const m = Number(mStr)
+    const d = Number(dStr)
+    const dt = new Date(y, m - 1, d)
+    if (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) {
+      return `${yStr}-${mStr}-${dStr}`
+    }
+    return null
+  }
+
+  const dmyMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/)
+  if (dmyMatch) {
+    const [, dRaw, mRaw, yStr] = dmyMatch
+    const y = Number(yStr)
+    const m = Number(mRaw)
+    const d = Number(dRaw)
+    const dt = new Date(y, m - 1, d)
+    if (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) {
+      return `${yStr}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+    }
+    return null
+  }
+
+  const parsed = new Date(trimmed)
+  if (Number.isNaN(parsed.getTime())) return null
+  return format(parsed, 'yyyy-MM-dd')
+}
+
+export function isClosingDatePassed(dateStr?: string | null, referenceDate = new Date()): boolean {
+  const normalized = normalizeDateString(dateStr)
+  if (!normalized) return false
+  const todayStr = format(referenceDate, 'yyyy-MM-dd')
+  return todayStr > normalized
+}
+
+export function isJobClosingDateExpired(description?: string | null, referenceDate = new Date()): boolean {
+  const closingDate = extractJobClosingDate(description)
+  return isClosingDatePassed(closingDate, referenceDate)
+}

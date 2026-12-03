@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Logo } from '@/components/ui/logo'
 import { sendCandidateApplicationEmail, getEffectivePortalUrl } from '@/lib/api/email'
-import { getMaxDobForAge, isMinimumAge } from '@/lib/format'
+import { extractJobClosingDate, getMaxDobForAge, isJobClosingDateExpired, isMinimumAge } from '@/lib/format'
 
 export default function CareersPage() {
   const [jobs, setJobs] = useState<JobOpening[]>([])
@@ -41,6 +41,11 @@ export default function CareersPage() {
     dob: string
   } | null>(null)
 
+  const isOpeningClosed = (job: Pick<JobOpening, 'status' | 'published' | 'description'>) =>
+    job.status !== 'Open' || !job.published || isJobClosingDateExpired(job.description)
+
+  const visibleJobs = jobs.filter((job) => !isOpeningClosed(job))
+
   useEffect(() => {
     async function loadJobs() {
       const { data, error } = await supabase
@@ -51,16 +56,49 @@ export default function CareersPage() {
         .order('created_at', { ascending: false })
       
       if (!error && data) {
-        setJobs(data as JobOpening[])
+        setJobs((data as JobOpening[]).filter((job) => !isOpeningClosed(job)))
       }
       setLoading(false)
     }
     loadJobs()
+
+    const pruneExpiredJobs = () => {
+      setJobs((prev) => prev.filter((job) => !isOpeningClosed(job)))
+      setSelectedJob((curr) => {
+        if (curr && isOpeningClosed(curr)) {
+          toast.error('This job opening has closed because its closing date has passed.')
+          return null
+        }
+        return curr
+      })
+    }
+
+    const timer = window.setInterval(pruneExpiredJobs, 60_000)
+    window.addEventListener('focus', pruneExpiredJobs)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', pruneExpiredJobs)
+    }
   }, [])
+
+  const handleOpenApply = (job: JobOpening) => {
+    if (isOpeningClosed(job)) {
+      setJobs((prev) => prev.filter((item) => item.id !== job.id))
+      toast.error('This job opening has closed because its closing date has passed.')
+      return
+    }
+    setSelectedJob(job)
+  }
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedJob || !name || !email) return
+    if (isOpeningClosed(selectedJob)) {
+      setJobs((prev) => prev.filter((item) => item.id !== selectedJob.id))
+      setSelectedJob(null)
+      toast.error('Applications for this opening are closed because its closing date has passed.')
+      return
+    }
     if (!dob) {
       toast.error('Date of Birth is mandatory to apply.')
       return
@@ -74,6 +112,20 @@ export default function CareersPage() {
       return
     }
     setIsSubmitting(true)
+
+    const { data: latestJob, error: latestJobErr } = await supabase
+      .from('job_openings')
+      .select('id, status, published, description')
+      .eq('id', selectedJob.id)
+      .maybeSingle()
+
+    if (!latestJobErr && (!latestJob || isOpeningClosed(latestJob as Pick<JobOpening, 'status' | 'published' | 'description'>))) {
+      setIsSubmitting(false)
+      setJobs((prev) => prev.filter((item) => item.id !== selectedJob.id))
+      setSelectedJob(null)
+      toast.error('Applications for this opening have closed and can no longer be submitted.')
+      return
+    }
 
     const refId = 'CAND-' + Math.random().toString(36).substring(2, 8).toUpperCase()
     const atsScore = Math.floor(Math.random() * 41) + 60
@@ -223,7 +275,7 @@ export default function CareersPage() {
               <p className="text-slate-500">Find a role that fits your passion and skills.</p>
             </div>
             <div className="bg-white border rounded-full px-4 py-2 text-sm font-medium text-slate-600 shadow-sm">
-              {jobs.length} roles available
+              {visibleJobs.length} roles available
             </div>
           </div>
 
@@ -232,7 +284,7 @@ export default function CareersPage() {
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent"></div>
               <p className="mt-4 text-slate-500">Loading open positions...</p>
             </div>
-          ) : jobs.length === 0 ? (
+          ) : visibleJobs.length === 0 ? (
             <div className="text-center py-20 bg-white rounded-3xl border border-slate-100 shadow-sm">
               <Briefcase className="mx-auto h-16 w-16 text-slate-300 mb-6" />
               <h3 className="text-2xl font-semibold text-slate-900 mb-2">No open positions</h3>
@@ -240,10 +292,8 @@ export default function CareersPage() {
             </div>
           ) : (
             <div className="grid gap-6">
-              {jobs.map((job) => {
-                // Parse dates from description if present
-                const lastDateMatch = job.description?.match(/\[Last Date: (.*?)\]/)
-                const lastDate = lastDateMatch ? lastDateMatch[1] : null
+              {visibleJobs.map((job) => {
+                const lastDate = extractJobClosingDate(job.description)
                 const cleanDesc = job.description?.replace(/\[Last Date: .*?\]\n?/, '').trim()
 
                 return (
@@ -344,7 +394,7 @@ export default function CareersPage() {
                     </div>
                     
                     <div className="w-full md:w-auto mt-4 md:mt-0 md:pl-6 md:border-l border-slate-100">
-                      <Button onClick={() => setSelectedJob(job)} size="lg" className="w-full md:w-40 rounded-xl bg-slate-900 hover:bg-indigo-600 transition-colors h-14 text-base">
+                      <Button onClick={() => handleOpenApply(job)} size="lg" className="w-full md:w-40 rounded-xl bg-slate-900 hover:bg-indigo-600 transition-colors h-14 text-base">
                         Apply Now
                       </Button>
                     </div>

@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
+  Sun,
+  Moon,
+  Monitor,
   LogOut,
   RefreshCw,
   ScanFace,
@@ -28,6 +31,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { PageHeader } from '@/components/shared/page-header'
+import { useTheme } from '@/components/providers/theme-provider'
 import { useAuth } from '@/features/auth/auth-context'
 import { FaceIdVerificationModal } from '@/components/attendance/face-id-verification-modal'
 import {
@@ -37,6 +41,31 @@ import {
 } from '@/lib/api/faceCredentials'
 import type { EmployeeFaceCredential } from '@/lib/database.types'
 import { cn } from '@/lib/utils'
+
+function ThemeOption({
+  value,
+  label,
+  icon: Icon,
+}: {
+  value: 'light' | 'dark' | 'system'
+  label: string
+  icon: typeof Sun
+}) {
+  const { theme, setTheme } = useTheme()
+  return (
+    <button
+      type="button"
+      onClick={() => setTheme(value)}
+      className={cn(
+        'flex flex-col items-center gap-2 rounded-lg border p-4 transition-colors hover:bg-accent',
+        theme === value && 'border-primary bg-primary/5',
+      )}
+    >
+      <Icon className="h-5 w-5" />
+      <span className="text-sm font-medium">{label}</span>
+    </button>
+  )
+}
 
 export default function SettingsPage() {
   const { user, employee, isManager, logout } = useAuth()
@@ -262,6 +291,21 @@ export default function SettingsPage() {
                 </Button>
               )}
             </div>
+          </CardContent>
+        </Card>
+
+        {/* =============================================================== */}
+        {/* APPEARANCE SECTION                                             */}
+        {/* =============================================================== */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Appearance</CardTitle>
+            <CardDescription>Choose how Oklut HRMS looks for you.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-3">
+            <ThemeOption value="light" label="Light" icon={Sun} />
+            <ThemeOption value="dark" label="Dark" icon={Moon} />
+            <ThemeOption value="system" label="System" icon={Monitor} />
           </CardContent>
         </Card>
 

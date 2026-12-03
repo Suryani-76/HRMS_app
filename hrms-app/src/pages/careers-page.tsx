@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { 
   Briefcase, MapPin, Building, ArrowRight, UploadCloud,
-  Zap, CalendarClock, CheckCircle2, ChevronDown, ChevronUp
+  Zap, CalendarClock, CheckCircle2, ChevronDown, ChevronUp, AlertCircle
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Logo } from '@/components/ui/logo'
 import { sendCandidateApplicationEmail, getEffectivePortalUrl } from '@/lib/api/email'
 import { extractJobClosingDate, getMaxDobForAge, isJobClosingDateExpired, isMinimumAge } from '@/lib/format'
+import { sanitizePersonNameInput, validatePersonName, validateEmailAddress } from '@/lib/addressValidation'
+import { cn } from '@/lib/utils'
 
 export default function CareersPage() {
   const [jobs, setJobs] = useState<JobOpening[]>([])
@@ -25,6 +27,8 @@ export default function CareersPage() {
   // Form State
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const [phone, setPhone] = useState('')
   const [dob, setDob] = useState('')
   const [resumeUrl, setResumeUrl] = useState('')
@@ -87,16 +91,58 @@ export default function CareersPage() {
       toast.error('This job opening has closed because its closing date has passed.')
       return
     }
+    setNameError(null)
+    setEmailError(null)
     setSelectedJob(job)
+  }
+
+  const handleNameChange = (rawValue: string) => {
+    const hasDisallowed = /[^A-Za-z\s]/.test(rawValue)
+    const sanitized = sanitizePersonNameInput(rawValue)
+    setName(sanitized)
+    setNameError(
+      hasDisallowed
+        ? 'Full Name accepts alphabets only (numbers and special characters are not allowed).'
+        : null
+    )
+  }
+
+  const handleEmailChange = (rawValue: string) => {
+    setEmail(rawValue)
+    if (emailError) {
+      setEmailError(validateEmailAddress(rawValue))
+    }
+  }
+
+  const closeApplyDialog = () => {
+    setSelectedJob(null)
+    setNameError(null)
+    setEmailError(null)
   }
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedJob || !name || !email) return
+    if (!selectedJob) return
     if (isOpeningClosed(selectedJob)) {
       setJobs((prev) => prev.filter((item) => item.id !== selectedJob.id))
-      setSelectedJob(null)
+      closeApplyDialog()
       toast.error('Applications for this opening are closed because its closing date has passed.')
+      return
+    }
+
+    const trimmedName = name.trim().replace(/\s+/g, ' ')
+    const trimmedEmail = email.trim()
+    const nextNameErr = validatePersonName(trimmedName, 'Full Name')
+    const nextEmailErr = validateEmailAddress(trimmedEmail)
+    setNameError(nextNameErr)
+    setEmailError(nextEmailErr)
+
+    if (nextNameErr) {
+      toast.error(nextNameErr)
+      return
+    }
+    if (nextEmailErr) {
+      toast.error(nextEmailErr)
       return
     }
     if (!dob) {
@@ -105,6 +151,10 @@ export default function CareersPage() {
     }
     if (!isMinimumAge(dob, 18)) {
       toast.error('Applicant must be at least 18 years old. Please enter a valid Date of Birth.')
+      return
+    }
+    if (phone && !/^\d{10}$/.test(phone)) {
+      toast.error('Phone Number must be 10 digits.')
       return
     }
     if (!resumeUrl || !resumeName) {
@@ -132,8 +182,8 @@ export default function CareersPage() {
 
     const fullCandidate = {
       job_opening_id: selectedJob.id,
-      name: name.trim(),
-      email: email.trim(),
+      name: trimmedName,
+      email: trimmedEmail,
       phone: phone || null,
       date_of_birth: dob,
       dob: dob,
@@ -150,8 +200,8 @@ export default function CareersPage() {
 
     const baseCandidate = {
       job_opening_id: selectedJob.id,
-      name: name.trim(),
-      email: email.trim(),
+      name: trimmedName,
+      email: trimmedEmail,
       phone: phone || null,
       date_of_birth: dob,
       dob: dob,
@@ -192,13 +242,13 @@ export default function CareersPage() {
     try {
       const raw = localStorage.getItem('hrms_local_candidates')
       const curr = raw ? JSON.parse(raw) : []
-      localStorage.setItem('hrms_local_candidates', JSON.stringify([newCandidateItem, ...curr.filter((c: any) => c.email !== email)]))
+      localStorage.setItem('hrms_local_candidates', JSON.stringify([newCandidateItem, ...curr.filter((c: any) => c.email !== trimmedEmail)]))
     } catch {}
 
     // Dispatch confirmation email to candidate with Reference ID and Date of Birth password
     await sendCandidateApplicationEmail({
-      candidateName: name.trim(),
-      candidateEmail: email.trim(),
+      candidateName: trimmedName,
+      candidateEmail: trimmedEmail,
       jobTitle: selectedJob.title,
       referenceId: refId,
       dateOfBirth: dob,
@@ -206,15 +256,15 @@ export default function CareersPage() {
     })
 
     setSubmittedSuccess({
-      name: name.trim(),
-      email: email.trim(),
+      name: trimmedName,
+      email: trimmedEmail,
       jobTitle: selectedJob.title,
       refId,
       dob,
     })
 
-    toast.success(`Application submitted! 🎉 Confirmation email sent to ${email}.`, { duration: 8000 })
-    setSelectedJob(null)
+    toast.success(`Application submitted! 🎉 Confirmation email sent to ${trimmedEmail}.`, { duration: 8000 })
+    closeApplyDialog()
     setName('')
     setEmail('')
     setPhone('')
@@ -225,15 +275,17 @@ export default function CareersPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans selection:bg-indigo-100 selection:text-indigo-900 flex flex-col">
+    <div className="min-h-screen bg-background text-foreground font-sans selection:bg-indigo-100 selection:text-indigo-900 flex flex-col">
       {/* Navigation */}
-      <nav className="sticky top-0 z-50 w-full border-b bg-white/80 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Logo size="sm" />
-          <div className="flex items-center gap-4">
-            <a href="#jobs" className="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors hidden sm:block">View Openings</a>
+      <nav className="sticky top-0 z-50 w-full border-b border-border bg-background/90 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          <Link to="/careers" className="inline-flex items-center rounded-lg bg-white/95 dark:bg-white px-2.5 py-0.5 shadow-xs shrink-0">
+            <Logo size="md" trimmed />
+          </Link>
+          <div className="flex items-center gap-4 shrink-0">
+            <a href="#jobs" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors hidden sm:inline-flex items-center">View Openings</a>
             <Link to="/login">
-              <Button variant="outline" className="border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-full px-6">
+              <Button variant="outline" className="border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 rounded-full px-6">
                 Employee Login
               </Button>
             </Link>
@@ -242,20 +294,20 @@ export default function CareersPage() {
       </nav>
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-white pt-24 pb-32">
+      <section className="relative overflow-hidden bg-background pt-24 pb-32 border-b border-border/50">
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"></div>
         <div className="absolute left-0 right-0 top-0 -z-10 m-auto h-[310px] w-[310px] rounded-full bg-indigo-600 opacity-20 blur-[100px]"></div>
         <div className="max-w-5xl mx-auto px-6 relative z-10 text-center flex flex-col items-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-sm font-medium mb-8 border border-primary/20">
             <Zap className="h-4 w-4" /> We're hiring across all departments!
           </div>
-          <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight text-slate-950 mb-6 leading-tight">
+          <h1 className="text-5xl md:text-7xl font-extrabold tracking-tight text-foreground mb-6 leading-tight">
             Build the future <br/>
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-[#00135A]">
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-[#00135A] dark:to-sky-200">
               with OKLUT.
             </span>
           </h1>
-          <p className="text-xl text-slate-600 max-w-2xl mb-10 leading-relaxed">
+          <p className="text-xl text-muted-foreground max-w-2xl mb-10 leading-relaxed">
             Join a team of passionate creators, engineers, and visionaries. Discover your next career opportunity and help us shape what's next.
           </p>
           <a href="#jobs">
@@ -267,14 +319,14 @@ export default function CareersPage() {
       </section>
 
       {/* Job Listings */}
-      <section id="jobs" className="py-24 bg-slate-50 flex-1">
+      <section id="jobs" className="py-24 bg-muted/30 flex-1">
         <div className="max-w-5xl mx-auto px-6">
           <div className="flex flex-col md:flex-row md:justify-between md:items-end mb-10 gap-4">
             <div>
-              <h2 className="text-3xl font-bold text-slate-900 mb-2">Open Positions</h2>
-              <p className="text-slate-500">Find a role that fits your passion and skills.</p>
+              <h2 className="text-3xl font-bold text-foreground mb-2">Open Positions</h2>
+              <p className="text-muted-foreground">Find a role that fits your passion and skills.</p>
             </div>
-            <div className="bg-white border rounded-full px-4 py-2 text-sm font-medium text-slate-600 shadow-sm">
+            <div className="bg-card border border-border rounded-full px-4 py-2 text-sm font-medium text-muted-foreground shadow-sm">
               {visibleJobs.length} roles available
             </div>
           </div>
@@ -282,13 +334,13 @@ export default function CareersPage() {
           {loading ? (
             <div className="flex flex-col items-center justify-center py-20">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent"></div>
-              <p className="mt-4 text-slate-500">Loading open positions...</p>
+              <p className="mt-4 text-muted-foreground">Loading open positions...</p>
             </div>
           ) : visibleJobs.length === 0 ? (
-            <div className="text-center py-20 bg-white rounded-3xl border border-slate-100 shadow-sm">
-              <Briefcase className="mx-auto h-16 w-16 text-slate-300 mb-6" />
-              <h3 className="text-2xl font-semibold text-slate-900 mb-2">No open positions</h3>
-              <p className="text-slate-500">We're fully staffed right now, but check back soon!</p>
+            <div className="text-center py-20 bg-card rounded-3xl border border-border shadow-sm">
+              <Briefcase className="mx-auto h-16 w-16 text-muted-foreground/40 mb-6" />
+              <h3 className="text-2xl font-semibold text-foreground mb-2">No open positions</h3>
+              <p className="text-muted-foreground">We're fully staffed right now, but check back soon!</p>
             </div>
           ) : (
             <div className="grid gap-6">
@@ -297,30 +349,30 @@ export default function CareersPage() {
                 const cleanDesc = job.description?.replace(/\[Last Date: .*?\]\n?/, '').trim()
 
                 return (
-                  <div key={job.id} className="group bg-white p-6 md:p-8 rounded-3xl border border-slate-100 shadow-sm hover:shadow-xl hover:border-indigo-100 transition-all duration-300 flex flex-col md:flex-row md:items-center gap-6">
+                  <div key={job.id} className="group bg-card p-6 md:p-8 rounded-3xl border border-border shadow-sm hover:shadow-xl hover:border-indigo-300 dark:hover:border-indigo-700 transition-all duration-300 flex flex-col md:flex-row md:items-center gap-6">
                     <div className="flex-1">
                       <div className="flex items-center gap-3 mb-3">
-                        <h3 className="text-2xl font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">{job.title}</h3>
+                        <h3 className="text-2xl font-bold text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">{job.title}</h3>
                         {job.requirements?.includes('Fresher') && (
-                          <span className="bg-emerald-100 text-emerald-700 text-[11px] uppercase tracking-wider font-bold px-2 py-1 rounded-md">Fresher</span>
+                          <span className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] uppercase tracking-wider font-bold px-2 py-1 rounded-md">Fresher</span>
                         )}
                         {job.requirements?.includes('Experienced') && (
-                          <span className="bg-purple-100 text-purple-700 text-[11px] uppercase tracking-wider font-bold px-2 py-1 rounded-md">Experienced</span>
+                          <span className="bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 text-[11px] uppercase tracking-wider font-bold px-2 py-1 rounded-md">Experienced</span>
                         )}
                       </div>
                       
-                      <div className="flex flex-wrap items-center gap-4 text-sm font-medium text-slate-500 mb-4">
-                        <span className="flex items-center gap-1.5 bg-slate-100 px-3 py-1 rounded-full">
+                      <div className="flex flex-wrap items-center gap-4 text-sm font-medium text-muted-foreground mb-4">
+                        <span className="flex items-center gap-1.5 bg-muted px-3 py-1 rounded-full">
                           <Building className="h-4 w-4" />
                           {(job as any).department?.name || 'General'}
                         </span>
                         {job.location && (
-                          <span className="flex items-center gap-1.5 bg-slate-100 px-3 py-1 rounded-full">
+                          <span className="flex items-center gap-1.5 bg-muted px-3 py-1 rounded-full">
                             <MapPin className="h-4 w-4" />
                             {job.location}
                           </span>
                         )}
-                        <span className="flex items-center gap-1.5 bg-slate-100 px-3 py-1 rounded-full">
+                        <span className="flex items-center gap-1.5 bg-muted px-3 py-1 rounded-full">
                           <Briefcase className="h-4 w-4" />
                           {job.employment_type || 'Full-time'}
                         </span>
@@ -336,7 +388,7 @@ export default function CareersPage() {
                             {!isExpanded ? (
                               <div>
                                 {cleanDesc && (
-                                  <p className="text-slate-600 line-clamp-3 leading-relaxed">
+                                  <p className="text-muted-foreground line-clamp-3 leading-relaxed">
                                     {cleanDesc}
                                   </p>
                                 )}
@@ -409,7 +461,7 @@ export default function CareersPage() {
       {/* Footer */}
       <footer className="bg-white border-t py-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-4 text-slate-500 text-sm">
-          <Logo size="sm" className="opacity-70 grayscale hover:grayscale-0 hover:opacity-100 transition-all" showText={false} />
+          <Logo size="sm" trimmed className="opacity-70 grayscale hover:grayscale-0 hover:opacity-100 transition-all" showText={false} />
           <p>© {new Date().getFullYear()} OKLUT Inc. All rights reserved.</p>
           <div className="flex gap-6 font-medium">
             <a href="#" className="hover:text-indigo-600 transition-colors">Privacy Policy</a>
@@ -419,7 +471,7 @@ export default function CareersPage() {
       </footer>
 
       {/* Application Dialog */}
-      <Dialog open={!!selectedJob} onOpenChange={(o) => !o && setSelectedJob(null)}>
+      <Dialog open={!!selectedJob} onOpenChange={(o) => !o && closeApplyDialog()}>
         <DialogContent className="max-w-2xl p-0 overflow-hidden border-0 shadow-2xl rounded-3xl max-h-[92vh] flex flex-col">
           <div className="bg-indigo-600 px-8 py-8 text-white relative overflow-hidden flex-shrink-0">
             <div className="absolute top-0 right-0 -mt-10 -mr-10 h-40 w-40 bg-white opacity-10 rounded-full blur-3xl"></div>
@@ -427,21 +479,58 @@ export default function CareersPage() {
             <p className="text-indigo-100 text-sm">Take the next step in your career with us.</p>
           </div>
           
-          <form onSubmit={handleApply} className="p-8 space-y-6 bg-white overflow-y-auto flex-1">
+          <form onSubmit={handleApply} noValidate className="p-8 space-y-6 bg-card text-foreground overflow-y-auto flex-1">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-3">
-                <Label className="text-slate-700 font-medium">Full Name <span className="text-rose-500">*</span></Label>
-                <Input required value={name} onChange={e => setName(e.target.value)} className="h-12 bg-slate-50 border-slate-200 focus-visible:ring-indigo-600" placeholder="Jane Doe" />
+              <div className="space-y-2">
+                <Label htmlFor="career_full_name" className="text-foreground font-medium">Full Name <span className="text-rose-500">*</span></Label>
+                <Input
+                  id="career_full_name"
+                  required
+                  value={name}
+                  onChange={e => handleNameChange(e.target.value)}
+                  onBlur={() => setNameError(validatePersonName(name, 'Full Name'))}
+                  pattern="[A-Za-z]+(\s+[A-Za-z]+)*"
+                  title="Enter alphabets only (no numbers or special characters)"
+                  className={cn(
+                    'h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600',
+                    nameError && '!border-red-500 !ring-red-500 !ring-1 !focus-visible:ring-red-500 bg-red-50/20'
+                  )}
+                  placeholder="Jane Doe"
+                />
+                {nameError && (
+                  <p className="text-xs text-red-600 font-semibold flex items-center gap-1">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                    <span>{nameError}</span>
+                  </p>
+                )}
               </div>
-              <div className="space-y-3">
-                <Label className="text-slate-700 font-medium">Email Address <span className="text-rose-500">*</span></Label>
-                <Input type="email" required value={email} onChange={e => setEmail(e.target.value)} className="h-12 bg-slate-50 border-slate-200 focus-visible:ring-indigo-600" placeholder="jane@example.com" />
+              <div className="space-y-2">
+                <Label htmlFor="career_email" className="text-foreground font-medium">Email Address <span className="text-rose-500">*</span></Label>
+                <Input
+                  id="career_email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={e => handleEmailChange(e.target.value)}
+                  onBlur={() => setEmailError(validateEmailAddress(email))}
+                  className={cn(
+                    'h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600',
+                    emailError && '!border-red-500 !ring-red-500 !ring-1 !focus-visible:ring-red-500 bg-red-50/20'
+                  )}
+                  placeholder="jane@example.com"
+                />
+                {emailError && (
+                  <p className="text-xs text-red-600 font-semibold flex items-center gap-1">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                    <span>{emailError}</span>
+                  </p>
+                )}
               </div>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-3">
-                <Label className="text-slate-700 font-medium">Phone Number <span className="text-xs text-muted-foreground font-normal">(10 digits)</span></Label>
+                <Label className="text-foreground font-medium">Phone Number <span className="text-xs text-muted-foreground font-normal">(10 digits)</span></Label>
                 <Input
                   type="tel"
                   inputMode="numeric"
@@ -449,12 +538,12 @@ export default function CareersPage() {
                   pattern="[0-9]{10}"
                   value={phone}
                   onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  className="h-12 bg-slate-50 border-slate-200 focus-visible:ring-indigo-600 font-mono"
+                  className="h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600 font-mono"
                   placeholder="e.g. 9876543210"
                 />
               </div>
               <div className="space-y-3">
-                <Label className="text-slate-700 font-medium">
+                <Label className="text-foreground font-medium">
                   Date of Birth <span className="text-rose-500">*</span> <span className="text-xs text-muted-foreground font-normal">(18+ yrs · Portal Password)</span>
                 </Label>
                 <Input
@@ -463,7 +552,7 @@ export default function CareersPage() {
                   max={maxDob18}
                   value={dob}
                   onChange={e => setDob(e.target.value)}
-                  className="h-12 bg-slate-50 border-slate-200 focus-visible:ring-indigo-600"
+                  className="h-12 bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600"
                 />
                 {dob && !isMinimumAge(dob, 18) && (
                   <p className="text-xs font-medium text-rose-600">
@@ -474,11 +563,11 @@ export default function CareersPage() {
             </div>
             
             <div className="space-y-3">
-              <Label className="text-slate-700 font-medium">
+              <Label className="text-foreground font-medium">
                 Resume / CV <span className="text-rose-500">*</span>
               </Label>
               <div className={`border-2 border-dashed rounded-xl p-6 transition-colors relative group cursor-pointer ${
-                resumeName ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                resumeName ? 'border-emerald-300 bg-emerald-50/40 dark:bg-emerald-950/30' : 'border-border bg-muted/40 hover:bg-muted/70'
               }`}>
                 <Input type="file" accept=".pdf,.doc,.docx" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onChange={e => {
                   const file = e.target.files?.[0]
@@ -496,21 +585,21 @@ export default function CareersPage() {
                     reader.readAsDataURL(file)
                   }
                 }} />
-                <div className="flex flex-col items-center justify-center gap-2 text-slate-500">
-                  <UploadCloud className={`h-8 w-8 transition-colors ${resumeName ? 'text-emerald-600' : 'text-indigo-400 group-hover:text-indigo-600'}`} />
-                  <span className="font-medium text-slate-700">{resumeName || 'Click to upload or drag and drop (Required)'}</span>
+                <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                  <UploadCloud className={`h-8 w-8 transition-colors ${resumeName ? 'text-emerald-600' : 'text-indigo-400 group-hover:text-indigo-500'}`} />
+                  <span className="font-medium text-foreground">{resumeName || 'Click to upload or drag and drop (Required)'}</span>
                   <span className="text-xs">PDF, DOC, DOCX (Max 5MB · Mandatory)</span>
                 </div>
               </div>
             </div>
             
             <div className="space-y-3">
-              <Label className="text-slate-700 font-medium">Cover Letter (Optional)</Label>
-              <Textarea rows={4} value={coverLetter} onChange={e => setCoverLetter(e.target.value)} className="resize-none bg-slate-50 border-slate-200 focus-visible:ring-indigo-600" placeholder="Tell us why you're a great fit..." />
+              <Label className="text-foreground font-medium">Cover Letter (Optional)</Label>
+              <Textarea rows={4} value={coverLetter} onChange={e => setCoverLetter(e.target.value)} className="resize-none bg-background text-foreground border-input placeholder:text-muted-foreground focus-visible:ring-indigo-600" placeholder="Tell us why you're a great fit..." />
             </div>
             
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-              <Button type="button" variant="ghost" onClick={() => setSelectedJob(null)} className="h-12 px-6 rounded-xl hover:bg-slate-100">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
+              <Button type="button" variant="ghost" onClick={closeApplyDialog} className="h-12 px-6 rounded-xl hover:bg-muted">
                 Cancel
               </Button>
               <Button type="submit" disabled={isSubmitting} className="h-12 px-8 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-200 transition-all">
@@ -535,23 +624,23 @@ export default function CareersPage() {
             </p>
           </div>
           
-          <div className="p-6 space-y-4 bg-white">
-            <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100 space-y-3 text-sm">
-              <div className="flex justify-between items-center pb-2 border-b border-slate-200/60">
-                <span className="text-slate-500 font-medium">Applied Role:</span>
-                <span className="font-semibold text-slate-800">{submittedSuccess?.jobTitle}</span>
+          <div className="p-6 space-y-4 bg-card text-foreground">
+            <div className="bg-muted/50 rounded-2xl p-5 border border-border space-y-3 text-sm">
+              <div className="flex justify-between items-center pb-2 border-b border-border/60">
+                <span className="text-muted-foreground font-medium">Applied Role:</span>
+                <span className="font-semibold text-foreground">{submittedSuccess?.jobTitle}</span>
               </div>
-              <div className="flex justify-between items-center pb-2 border-b border-slate-200/60">
-                <span className="text-slate-500 font-medium">Reference ID:</span>
-                <span className="font-mono font-bold text-indigo-600 text-base">{submittedSuccess?.refId}</span>
+              <div className="flex justify-between items-center pb-2 border-b border-border/60">
+                <span className="text-muted-foreground font-medium">Reference ID:</span>
+                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-base">{submittedSuccess?.refId}</span>
               </div>
-              <div className="flex justify-between items-center pb-2 border-b border-slate-200/60">
-                <span className="text-slate-500 font-medium">Portal Password:</span>
-                <span className="font-semibold text-slate-800">Your DOB ({submittedSuccess?.dob})</span>
+              <div className="flex justify-between items-center pb-2 border-b border-border/60">
+                <span className="text-muted-foreground font-medium">Portal Password:</span>
+                <span className="font-semibold text-foreground">Your DOB ({submittedSuccess?.dob})</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-slate-500 font-medium">Email Sent To:</span>
-                <span className="font-medium text-slate-700">{submittedSuccess?.email}</span>
+                <span className="text-muted-foreground font-medium">Email Sent To:</span>
+                <span className="font-medium text-foreground">{submittedSuccess?.email}</span>
               </div>
             </div>
 

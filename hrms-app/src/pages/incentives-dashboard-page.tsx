@@ -36,6 +36,7 @@ import { formatCurrency } from '@/lib/format'
 import { initials } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useEmployees } from '@/hooks/use-queries'
+import { getEmployeeCategory } from '@/lib/api/performanceAssessment'
 
 interface EnrichedIncentive extends RecruiterIncentive {
   recruiter?: (UserProfile & { employee?: Employee | null }) | null
@@ -60,11 +61,20 @@ export default function IncentivesDashboardPage() {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   })
-  const [itHires, setItHires] = useState<number>(0)
-  const [nonItHires, setNonItHires] = useState<number>(0)
-  const [salaryBonus, setSalaryBonus] = useState<number>(0)
-  const [giftPoints, setGiftPoints] = useState<number>(0)
+  const [itHires, setItHires] = useState<string>('0')
+  const [nonItHires, setNonItHires] = useState<string>('0')
+  const [salaryBonus, setSalaryBonus] = useState<string>('0')
+  const [giftPoints, setGiftPoints] = useState<string>('0')
   const [saving, setSaving] = useState(false)
+
+  const selectedEmp = useMemo(
+    () => employees.find((e) => e.id === selectedEmployeeId) ?? null,
+    [employees, selectedEmployeeId]
+  )
+  const selectedEmpSector = useMemo(
+    () => (selectedEmp ? getEmployeeCategory(selectedEmp) : null),
+    [selectedEmp]
+  )
 
   // Load incentives data
   const loadData = async () => {
@@ -104,33 +114,72 @@ export default function IncentivesDashboardPage() {
     loadData()
   }, [employees])
 
+  const normalizeIntInput = (raw: string) => {
+    const digits = raw.replace(/\D/g, '')
+    return digits.length > 1 ? digits.replace(/^0+/, '') || '0' : digits
+  }
+
+  const normalizeFloatInput = (raw: string) => {
+    const cleaned = raw.replace(/[^\d.]/g, '')
+    if (cleaned.length > 1 && cleaned.startsWith('0') && !cleaned.startsWith('0.')) {
+      return cleaned.replace(/^0+/, '') || '0'
+    }
+    return cleaned
+  }
+
   // Recalculate suggested bonus & points when IT or Non-IT hires change (if not in edit mode with existing custom values)
-  const handleItHiresChange = (val: number) => {
-    setItHires(val)
+  const handleItHiresChange = (raw: string) => {
+    const cleaned = normalizeIntInput(raw)
+    setItHires(cleaned)
+    const val = Math.max(0, parseInt(cleaned, 10) || 0)
+    const nonItNum = Math.max(0, parseInt(nonItHires, 10) || 0)
     if (!editingIncentive) {
-      setSalaryBonus(val * 5000 + nonItHires * 3000)
-      setGiftPoints(val * 100 + nonItHires * 50)
+      setSalaryBonus(String(val * 5000 + nonItNum * 3000))
+      setGiftPoints(String(val * 100 + nonItNum * 50))
     }
   }
 
-  const handleNonItHiresChange = (val: number) => {
-    setNonItHires(val)
+  const handleNonItHiresChange = (raw: string) => {
+    const cleaned = normalizeIntInput(raw)
+    setNonItHires(cleaned)
+    const val = Math.max(0, parseInt(cleaned, 10) || 0)
+    const itNum = Math.max(0, parseInt(itHires, 10) || 0)
     if (!editingIncentive) {
-      setSalaryBonus(itHires * 5000 + val * 3000)
-      setGiftPoints(itHires * 100 + val * 50)
+      setSalaryBonus(String(itNum * 5000 + val * 3000))
+      setGiftPoints(String(itNum * 100 + val * 50))
+    }
+  }
+
+  const handleEmployeeSelect = (empId: string) => {
+    setSelectedEmployeeId(empId)
+    if (!editingIncentive) {
+      const emp = employees.find((e) => e.id === empId)
+      const sec = emp ? getEmployeeCategory(emp) : null
+      if (sec === 'IT') {
+        setNonItHires('0')
+        const itNum = Math.max(0, parseInt(itHires, 10) || 0)
+        setSalaryBonus(String(itNum * 5000))
+        setGiftPoints(String(itNum * 100))
+      } else if (sec === 'NON_IT') {
+        setItHires('0')
+        const nonItNum = Math.max(0, parseInt(nonItHires, 10) || 0)
+        setSalaryBonus(String(nonItNum * 3000))
+        setGiftPoints(String(nonItNum * 50))
+      }
     }
   }
 
   // Open modal for Create
   const handleOpenCreate = () => {
     setEditingIncentive(null)
-    setSelectedEmployeeId(employees[0]?.id || '')
+    const firstId = employees[0]?.id || ''
+    setSelectedEmployeeId(firstId)
     const d = new Date()
     setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`)
-    setItHires(0)
-    setNonItHires(0)
-    setSalaryBonus(0)
-    setGiftPoints(0)
+    setItHires('0')
+    setNonItHires('0')
+    setSalaryBonus('0')
+    setGiftPoints('0')
     setDialogOpen(true)
   }
 
@@ -145,10 +194,10 @@ export default function IncentivesDashboardPage() {
     )
     setSelectedEmployeeId(matchingEmp?.id || inc.recruiter_id)
     setMonth(inc.month || '')
-    setItHires(inc.it_hires || 0)
-    setNonItHires(inc.non_it_hires || 0)
-    setSalaryBonus(Number(inc.salary_bonus) || 0)
-    setGiftPoints(inc.gift_points || 0)
+    setItHires(String(inc.it_hires || 0))
+    setNonItHires(String(inc.non_it_hires || 0))
+    setSalaryBonus(String(Number(inc.salary_bonus) || 0))
+    setGiftPoints(String(inc.gift_points || 0))
     setDialogOpen(true)
   }
 
@@ -552,10 +601,17 @@ export default function IncentivesDashboardPage() {
           <form onSubmit={handleSave} className="space-y-4 py-2">
             {/* Recruiter / Employee Selection */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Select Recruiter / Employee *</Label>
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold">Select Recruiter / Employee *</Label>
+                {selectedEmpSector && (
+                  <Badge variant="outline" className="text-[10px]">
+                    Sector: {selectedEmpSector === 'IT' ? 'IT' : 'Non-IT'}
+                  </Badge>
+                )}
+              </div>
               <Select
                 value={selectedEmployeeId}
-                onValueChange={setSelectedEmployeeId}
+                onValueChange={handleEmployeeSelect}
                 disabled={employeesLoading}
               >
                 <SelectTrigger className="text-xs h-9">
@@ -584,34 +640,49 @@ export default function IncentivesDashboardPage() {
               />
             </div>
 
-            {/* IT & Non-IT Hires side-by-side */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                  IT Hires
-                </Label>
-                <Input
-                  type="number"
-                  min="0"
-                  value={itHires}
-                  onChange={(e) => handleItHiresChange(Math.max(0, parseInt(e.target.value) || 0))}
-                  className="text-xs h-9 font-semibold"
-                />
-              </div>
+            {/* Matching Sector Hires Field(s) */}
+            {(() => {
+              const showIt = !selectedEmpSector || selectedEmpSector === 'IT' || (!!editingIncentive && Number(itHires) > 0)
+              const showNonIt = !selectedEmpSector || selectedEmpSector === 'NON_IT' || (!!editingIncentive && Number(nonItHires) > 0)
+              const twoCols = showIt && showNonIt
+              return (
+                <div className={`grid gap-3 ${twoCols ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {showIt && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                        IT Hires
+                      </Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={itHires}
+                        onChange={(e) => handleItHiresChange(e.target.value)}
+                        onBlur={() => { if (itHires === '') setItHires('0') }}
+                        placeholder="0"
+                        className="text-xs h-9 font-semibold"
+                      />
+                    </div>
+                  )}
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-purple-600 dark:text-purple-400">
-                  Non-IT Hires
-                </Label>
-                <Input
-                  type="number"
-                  min="0"
-                  value={nonItHires}
-                  onChange={(e) => handleNonItHiresChange(Math.max(0, parseInt(e.target.value) || 0))}
-                  className="text-xs h-9 font-semibold"
-                />
-              </div>
-            </div>
+                  {showNonIt && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-purple-600 dark:text-purple-400">
+                        Non-IT Hires
+                      </Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={nonItHires}
+                        onChange={(e) => handleNonItHiresChange(e.target.value)}
+                        onBlur={() => { if (nonItHires === '') setNonItHires('0') }}
+                        placeholder="0"
+                        className="text-xs h-9 font-semibold"
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {/* Salary Bonus & Gift Points */}
             <div className="grid grid-cols-2 gap-3">
@@ -624,7 +695,9 @@ export default function IncentivesDashboardPage() {
                   min="0"
                   step="100"
                   value={salaryBonus}
-                  onChange={(e) => setSalaryBonus(Math.max(0, parseFloat(e.target.value) || 0))}
+                  onChange={(e) => setSalaryBonus(normalizeFloatInput(e.target.value))}
+                  onBlur={() => { if (salaryBonus === '') setSalaryBonus('0') }}
+                  placeholder="0"
                   className="text-xs h-9 font-semibold"
                 />
               </div>
@@ -637,7 +710,9 @@ export default function IncentivesDashboardPage() {
                   type="number"
                   min="0"
                   value={giftPoints}
-                  onChange={(e) => setGiftPoints(Math.max(0, parseInt(e.target.value) || 0))}
+                  onChange={(e) => setGiftPoints(normalizeIntInput(e.target.value))}
+                  onBlur={() => { if (giftPoints === '') setGiftPoints('0') }}
+                  placeholder="0"
                   className="text-xs h-9 font-semibold"
                 />
               </div>

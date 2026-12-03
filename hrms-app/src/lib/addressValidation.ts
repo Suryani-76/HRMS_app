@@ -49,3 +49,44 @@ export function validatePostalCode(val?: string): string | null {
   return null
 }
 
+/**
+ * Strips numbers and non-alphabet characters from person names while keeping internal word spaces.
+ */
+export function sanitizePersonNameInput(val: string): string {
+  return val
+    .replace(/[^A-Za-z\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^\s+/, '')
+}
+
+/**
+ * Validates that a person name contains only English alphabets (and spaces between words).
+ */
+export function validatePersonName(val?: string, label = 'Name'): string | null {
+  const trimmed = (val ?? '').trim().replace(/\s+/g, ' ')
+  if (!trimmed) {
+    return `${label} is required.`
+  }
+  if (/\d/.test(trimmed)) {
+    return `${label} must contain only alphabets (no numbers).`
+  }
+  if (!/^[A-Za-z]+(?:\s+[A-Za-z]+)*$/.test(trimmed)) {
+    return `${label} must contain only alphabets (no numbers or special characters).`
+  }
+  return null
+}
+
+/**
+ * Validates that an email address follows standard name@domain.tld formatting.
+ */
+export function validateEmailAddress(val?: string): string | null {
+  const trimmed = (val ?? '').trim()
+  if (!trimmed) {
+    return 'Email Address is required.'
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) {
+    return 'Please enter a valid Email Address (e.g. jane@example.com).'
+  }
+  return null
+}
+

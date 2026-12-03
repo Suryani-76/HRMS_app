@@ -134,8 +134,9 @@ async function fetchProfile(userId: string): Promise<{ user: UserProfile | null;
     } catch {}
   }
 
-  // 3. Fallback: check employees table directly
+  // 3. Fallback: check employees table directly (by user_id, employee_id, or email)
   let employee = user?.employee ?? null
+  const lookupEmail = (user?.email || sessionEmail).toLowerCase().trim()
   if (!employee) {
     try {
       const { data: empDirect } = await supabase
@@ -160,9 +161,71 @@ async function fetchProfile(userId: string): Promise<{ user: UserProfile | null;
         }
       } catch {}
     }
+
+    if (!employee && lookupEmail) {
+      try {
+        const { data: empByEmail } = await supabase
+          .from('employees')
+          .select('*, department:departments(*), designation:designations(*)')
+          .ilike('email', lookupEmail)
+          .maybeSingle()
+        if (empByEmail) {
+          employee = empByEmail
+        }
+      } catch {}
+    }
+
+    if (!employee && lookupEmail) {
+      try {
+        const { data: empByEmailPlain } = await supabase
+          .from('employees')
+          .select('*')
+          .ilike('email', lookupEmail)
+          .maybeSingle()
+        if (empByEmailPlain) {
+          employee = empByEmailPlain
+        }
+      } catch {}
+    }
   }
 
   const effectiveEmail = (user?.email || employee?.email || sessionEmail).toLowerCase().trim()
+
+  // Link/provision an HR employee record when logged-in HR/Manager user has no employee profile yet
+  if (!employee && user && effectiveEmail && effectiveEmail !== 'hr@oklut.in' && effectiveEmail !== 'ceo@oklut.com') {
+    const roleUpper = (user.role?.name || '').toUpperCase()
+    const isHrOrStaff =
+      roleUpper === 'HR' ||
+      roleUpper === 'MANAGER' ||
+      roleUpper === 'ADMIN' ||
+      effectiveEmail === 'hr@oklut.com' ||
+      effectiveEmail.startsWith('hr@')
+    if (isHrOrStaff) {
+      const nameParts = (user.name || '').trim().split(/\s+/).filter(Boolean)
+      const firstName = nameParts[0] || (roleUpper === 'HR' ? 'HR' : effectiveEmail.split('@')[0] || 'Staff')
+      const lastName = nameParts.slice(1).join(' ') || (roleUpper === 'HR' ? 'Manager' : 'Member')
+      try {
+        const { data: createdEmp } = await supabase
+          .from('employees')
+          .insert({
+            user_id: userId,
+            first_name: firstName,
+            last_name: lastName,
+            email: effectiveEmail,
+            phone: `+91 90000 ${String(Math.floor(10000 + Math.random() * 89999))}`,
+            status: 'Active',
+            joining_date: new Date().toISOString().slice(0, 10),
+            employment_type: 'Full-time',
+          })
+          .select('*, department:departments(*), designation:designations(*)')
+          .maybeSingle()
+        if (createdEmp) {
+          employee = createdEmp
+          await supabase.from('users').update({ employee_id: createdEmp.id }).eq('id', user.id)
+        }
+      } catch {}
+    }
+  }
 
   // SPECIAL SAFEGUARD FOR hr@oklut.in and ceo@oklut.com
   if (

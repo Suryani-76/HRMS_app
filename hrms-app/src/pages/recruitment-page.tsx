@@ -11,6 +11,8 @@ import {
   sendRoundClearedAlertEmail,
   getEffectivePortalUrl,
   broadcastJobOpeningToEmployees,
+  fetchJobBroadcastHistory,
+  type JobBroadcastRecord,
   generateJobCode,
   generateReferralCode,
   sendDocsRequiredAlertEmail,
@@ -110,7 +112,22 @@ function JobsTab() {
   const [lastDate, setLastDate] = useState('')
   const [expandedJobIds, setExpandedJobIds] = useState<Record<string, boolean>>({})
   const [broadcastingJobId, setBroadcastingJobId] = useState<string | null>(null)
+  const [broadcastLogs, setBroadcastLogs] = useState<Record<string, JobBroadcastRecord>>({})
+  const [verifyJob, setVerifyJob] = useState<any | null>(null)
+  const [verifyHistory, setVerifyHistory] = useState<JobBroadcastRecord[]>([])
   const [uploadingJd, setUploadingJd] = useState(false)
+
+  useEffect(() => {
+    fetchJobBroadcastHistory().then((list) => {
+      const latestMap: Record<string, JobBroadcastRecord> = {}
+      for (const rec of list) {
+        if (rec.job_id && !latestMap[rec.job_id]) {
+          latestMap[rec.job_id] = rec
+        }
+      }
+      setBroadcastLogs(latestMap)
+    }).catch(() => {})
+  }, [])
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
 
@@ -255,6 +272,18 @@ function JobsTab() {
       setBroadcastingJobId(job.id)
       const res = await broadcastJobOpeningToEmployees(job, job.department?.name)
       if (res.success) {
+        const record: JobBroadcastRecord = {
+          id: `bc-${Date.now()}`,
+          job_id: job.id,
+          job_title: job.title,
+          job_code: res.jobCode,
+          referral_code: res.referralCode,
+          recipient_count: res.count,
+          recipients: res.recipients,
+          status: res.recipients ? 'Queued' : 'Dispatched',
+          broadcast_at: res.sentAt,
+        }
+        setBroadcastLogs((prev) => ({ ...prev, [job.id]: record }))
         toast.success(
           `Office emails dispatched to ${res.count} employees with Job Code: ${res.jobCode} and Referral Code: ${res.referralCode}!`,
           { duration: 7000 }
@@ -267,6 +296,12 @@ function JobsTab() {
     } finally {
       setBroadcastingJobId(null)
     }
+  }
+
+  const handleOpenVerifyModal = async (job: any) => {
+    setVerifyJob(job)
+    const history = await fetchJobBroadcastHistory(job.id)
+    setVerifyHistory(history)
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -490,25 +525,48 @@ function JobsTab() {
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50/80 border border-emerald-200/80 px-2.5 py-1.5 text-xs text-emerald-800 shadow-2xs">
-                  <div className="flex items-center gap-1.5 font-medium truncate">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span className="truncate">Auto-Sent to All Employees</span>
+                <div className="flex flex-col gap-1.5 rounded-lg bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800 px-2.5 py-1.5 text-xs text-emerald-800 dark:text-emerald-200 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-medium truncate">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="truncate">
+                        {broadcastLogs[j.id]
+                          ? `Verified Sent (${broadcastLogs[j.id].recipient_count})`
+                          : 'Auto-Sent to All Employees'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40 shrink-0"
+                        onClick={() => handleOpenVerifyModal(j)}
+                        title="Verify sent notification status, timestamp, and recipient emails"
+                      >
+                        Verify
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/40 shrink-0 transition-colors"
+                        onClick={() => handleManualBroadcast(j)}
+                        disabled={broadcastingJobId === j.id}
+                        title="Resend job details, Job Code, and Referral Code to all employees' office emails"
+                      >
+                        {broadcastingJobId === j.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin text-emerald-700" />
+                        ) : (
+                          'Resend'
+                        )}
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-2 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:bg-emerald-100/80 shrink-0 transition-colors"
-                    onClick={() => handleManualBroadcast(j)}
-                    disabled={broadcastingJobId === j.id}
-                    title="Resend job details, Job Code, and Referral Code to all employees' office emails"
-                  >
-                    {broadcastingJobId === j.id ? (
-                      <Loader2 className="h-3 w-3 animate-spin text-emerald-700" />
-                    ) : (
-                      'Resend'
-                    )}
-                  </Button>
+                  {broadcastLogs[j.id] && (
+                    <div className="text-[10px] text-emerald-700/90 dark:text-emerald-300/90 flex items-center justify-between gap-2 border-t border-emerald-200/60 dark:border-emerald-800/60 pt-1">
+                      <span>Status: <strong>{broadcastLogs[j.id].status}</strong></span>
+                      <span>Last sent: {formatDateTime(broadcastLogs[j.id].broadcast_at)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -680,6 +738,66 @@ function JobsTab() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Notification Dispatch Verification Dialog */}
+      <Dialog open={!!verifyJob} onOpenChange={(o) => !o && setVerifyJob(null)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Broadcast Notification Verification
+            </DialogTitle>
+            <DialogDescription>
+              Delivery verification log for <strong>{verifyJob?.title}</strong>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 text-xs">
+            <div className="rounded-lg border bg-muted/40 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-muted-foreground">Job Code</div>
+                <div className="font-mono font-bold text-sm text-foreground">{verifyJob ? generateJobCode(verifyJob) : '—'}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Referral Code</div>
+                <div className="font-mono font-bold text-sm text-foreground">{verifyJob ? generateReferralCode(verifyJob) : '—'}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground">Dispatches Recorded</div>
+                <div className="font-bold text-sm text-emerald-600">{verifyHistory.length}</div>
+              </div>
+            </div>
+
+            {verifyHistory.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">
+                No resend or dispatch logs recorded for this opening yet. Click <strong>Resend</strong> to dispatch emails and record proof here.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                {verifyHistory.map((rec) => (
+                  <div key={rec.id} className="rounded-lg border bg-card p-3 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Badge className="bg-emerald-600 text-white text-[10px]">{rec.status}</Badge>
+                      <span className="text-[11px] text-muted-foreground">{formatDateTime(rec.broadcast_at)}</span>
+                    </div>
+                    <div className="text-foreground font-medium">
+                      Dispatched to <strong>{rec.recipient_count}</strong> employee{rec.recipient_count === 1 ? '' : 's'}
+                    </div>
+                    {rec.recipients && rec.recipients.length > 0 && (
+                      <div className="text-[11px] text-muted-foreground bg-muted/40 rounded p-2 max-h-24 overflow-y-auto break-words">
+                        <strong>Recipients:</strong> {rec.recipients.slice(0, 15).join(', ')}
+                        {rec.recipients.length > 15 && ` (+${rec.recipients.length - 15} more)`}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setVerifyJob(null)}>Close</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -2427,14 +2545,14 @@ function InterviewsTab() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                  <th className="px-4 py-3">Candidate</th>
-                  <th className="px-4 py-3">Round</th>
-                  <th className="px-4 py-3">Job</th>
-                  <th className="px-4 py-3">Interviewer</th>
-                  <th className="px-4 py-3">Scheduled Time</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Rating</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Candidate</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Round</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Job</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Interviewer</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Scheduled Time</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Status</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Rating</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -2495,8 +2613,8 @@ function InterviewsTab() {
                         )}
                       </td>
                       <td className="px-4 py-2.5">{i.job_opening?.title ?? '—'}</td>
-                      <td className="px-4 py-2.5">{i.interviewer ? `${i.interviewer.first_name} ${i.interviewer.last_name}` : '—'}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">
+                      <td className="px-4 py-2.5 whitespace-nowrap">{i.interviewer ? `${i.interviewer.first_name} ${i.interviewer.last_name}` : '—'}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground whitespace-nowrap">
                         <div>{formatDateTime(i.scheduled_at)}</div>
                         {hasRescheduleReq && i.reschedule_preferred_time && (
                           <div className="text-[10px] text-indigo-600 font-semibold mt-0.5">
@@ -2590,8 +2708,8 @@ function InterviewsTab() {
                           '—'
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap align-middle">
+                        <div className="inline-flex items-center justify-end gap-2">
                           {isScreeningRound && screeningSub && (
                             <Button
                               size="sm"
@@ -2615,14 +2733,14 @@ function InterviewsTab() {
                               size="sm"
                               variant={hasRescheduleReq ? "default" : "outline"}
                               onClick={() => openRescheduleDialog(i)}
-                              className={`h-8 text-xs gap-1.5 font-medium transition-all ${
+                              className={`h-8 w-[124px] justify-center text-xs gap-1.5 font-medium transition-all ${
                                 hasRescheduleReq
                                   ? 'bg-red-600 hover:bg-red-700 text-white font-semibold shadow-xs ring-2 ring-red-300'
                                   : 'text-indigo-700 border-indigo-200 hover:bg-indigo-50'
                               }`}
                               title={hasRescheduleReq ? 'Candidate requested reschedule — Click to review & reschedule or cancel' : 'Reschedule slot or change meeting link'}
                             >
-                              <CalendarClock className="h-3.5 w-3.5" />
+                              <CalendarClock className="h-3.5 w-3.5 shrink-0" />
                               {hasRescheduleReq ? 'Review Request' : 'Reschedule'}
                             </Button>
                           </div>
@@ -2630,9 +2748,9 @@ function InterviewsTab() {
                             size="sm"
                             variant="outline"
                             onClick={() => openFeedbackDialog(i)}
-                            className={`h-8 gap-1.5 text-xs font-semibold ${i.feedback ? 'border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100' : 'border-indigo-200 text-indigo-700 hover:bg-indigo-50'}`}
+                            className={`h-8 w-[124px] justify-center gap-1.5 text-xs font-semibold ${i.feedback ? 'border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100' : 'border-indigo-200 text-indigo-700 hover:bg-indigo-50'}`}
                           >
-                            <MessageSquare className="h-3.5 w-3.5" />
+                            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
                             {i.feedback ? 'Feedback' : 'Add Feedback'}
                           </Button>
                         </div>

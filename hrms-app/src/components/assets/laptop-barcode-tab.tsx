@@ -10,6 +10,8 @@ import {
   generateFullAssetDetailsText,
   generateFullAssetBarcodeText,
   extractEmployeeNumber,
+  parseStructuredAssetQrText,
+  extractExactCodeSequence,
 } from '@/lib/barcode'
 import {
   decodeBarcodeOrQrFromBlob,
@@ -450,10 +452,16 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
         } catch {}
       }
 
-      // Method 2: Pure-JS frame capture fallback
+      // Method 2: Pure-JS frame capture fallback (high-res so dense QR modules resolve accurately)
       if (offscreenCtx && video.videoWidth > 0 && video.videoHeight > 0) {
         try {
-          offscreenCtx.drawImage(video, 0, 0, 400, 300)
+          const targetW = Math.min(video.videoWidth, 960)
+          const targetH = Math.min(video.videoHeight, 720)
+          if (offscreenCanvas.width !== targetW || offscreenCanvas.height !== targetH) {
+            offscreenCanvas.width = targetW
+            offscreenCanvas.height = targetH
+          }
+          offscreenCtx.drawImage(video, 0, 0, targetW, targetH)
           const qr = decodeQrFromImage(offscreenCanvas) || decodeCode128FromImage(offscreenCanvas)
           if (qr) {
             clearInterval(interval)
@@ -500,13 +508,16 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
   }
 
   // Handle barcode scanner submission
-  const handleBarcodeScanned = (scannedCode: string) => {
+  const handleBarcodeScanned = async (scannedCode: string) => {
     const raw = (scannedCode || '').trim()
     if (!raw) return
 
-    const normalized = raw.toLowerCase().replace(/\s+/g, '')
+    const rawLower = raw.toLowerCase()
+    const normalized = rawLower.replace(/\s+/g, '')
     const assetCode = extractAssetCodeFromText(raw)
     const assetNorm = assetCode.toLowerCase().replace(/\s+/g, '')
+    const parsedQr = parseStructuredAssetQrText(raw)
+    const targetSeq = extractExactCodeSequence(parsedQr.laptopCode || parsedQr.employeeId || assetCode || raw)
 
     // Security: Regular employees can ONLY scan or view their own assigned QR code!
     if (!isHROrAdmin) {
@@ -515,9 +526,9 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
       const myEmpCode = myItem?.employee?.employee_code?.toLowerCase().trim().replace(/\s+/g, '')
       const myEmail = myItem?.employee?.email?.toLowerCase().trim()
 
-      const isMyLp = myLp && (normalized === myLp || normalized.includes(myLp) || assetNorm === myLp)
-      const isMyEmp = myEmpCode && (normalized === myEmpCode || normalized.includes(myEmpCode) || assetNorm === myEmpCode)
-      const isMyMail = myEmail && (raw.toLowerCase().trim() === myEmail || raw.toLowerCase().includes(myEmail))
+      const isMyLp = myLp && (normalized === myLp || assetNorm === myLp || (parsedQr.laptopCode && parsedQr.laptopCode.toLowerCase().replace(/\s+/g, '') === myLp))
+      const isMyEmp = myEmpCode && (normalized === myEmpCode || assetNorm === myEmpCode || (parsedQr.employeeId && parsedQr.employeeId.toLowerCase().replace(/\s+/g, '') === myEmpCode))
+      const isMyMail = myEmail && (rawLower === myEmail || (parsedQr.employeeEmail && parsedQr.employeeEmail.toLowerCase() === myEmail))
 
       if (!myItem || (!isMyLp && !isMyEmp && !isMyMail)) {
         toast.error('Access restricted. Employees are only permitted to view their own assigned hardware QR code.')
@@ -525,40 +536,127 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
       }
     }
 
-    // 1. Search across ALL allocations so scanning any hardware sticker works
+    // Pass 1: Strict exact match (Laptop code, Employee ID, Email, or explicit QR tag fields)
     let found = allAllocations.find((a) => {
       const lpNorm = a.laptopCode.toLowerCase().replace(/\s+/g, '')
       const empCodeNorm = (a.employee.employee_code || '').toLowerCase().replace(/\s+/g, '')
       const emailNorm = (a.employee.email || '').toLowerCase().trim()
-      const fullName = `${a.employee.first_name} ${a.employee.last_name}`.toLowerCase()
-      const seatNorm = a.seating.seatId.toLowerCase()
-
-      // Exact matches
-      if (lpNorm === normalized || empCodeNorm === normalized || emailNorm === raw.toLowerCase().trim()) return true
+      if (lpNorm === normalized || empCodeNorm === normalized || emailNorm === rawLower) return true
       if (assetNorm && (lpNorm === assetNorm || empCodeNorm === assetNorm)) return true
-
-      // Substring matches (e.g. scanning multiline QR text containing LP-2026-136 or OKL-GEN-2026-136)
-      if (normalized.includes(lpNorm) || normalized.includes(empCodeNorm)) return true
-      if (lpNorm.endsWith(normalized) || empCodeNorm.endsWith(normalized)) return true
-      if (normalized.length >= 2 && (empCodeNorm.includes(normalized) || lpNorm.includes(normalized))) return true
-      if (fullName.includes(raw.toLowerCase().trim()) || seatNorm.includes(normalized)) return true
+      if (parsedQr.employeeId && empCodeNorm === parsedQr.employeeId.toLowerCase().replace(/\s+/g, '')) return true
+      if (parsedQr.employeeEmail && emailNorm === parsedQr.employeeEmail.toLowerCase().trim()) return true
+      if (parsedQr.laptopCode && lpNorm === parsedQr.laptopCode.toLowerCase().replace(/\s+/g, '')) return true
       return false
     })
 
-    // 2. Deterministic fallback if scanning an unknown or direct code like "LP-2026-136" or "136"
-    if (!found) {
-      const num = extractEmployeeNumber(assetCode || raw)
-      const is136 = num === 136 || raw.toLowerCase().includes('136') || assetCode.toLowerCase().includes('136')
-      const laptopCode = `LP-2026-${String(num).padStart(3, '0')}`
-      const empCode = is136 ? 'OKL-GEN-2026-136' : `OKL-GEN-2026-${String(num).padStart(3, '0')}`
-      const seating = generateSeatingNumber(empCode)
-      const empName = is136 ? 'Suryani Gouda' : (currentAuthEmployee?.first_name ? `${currentAuthEmployee.first_name} ${currentAuthEmployee.last_name}` : `Employee #${num}`)
-      const empEmail = is136 ? 'suryani@gmail.com' : (currentAuthEmployee?.email || `employee.${num}@oklut.com`)
+    // Pass 2: Complete code sequence equality (e.g. OKL-GEN-2026-146 / LP-2026-146 matches employee #146, never partial prefix like ...-14 matching #140)
+    if (!found && targetSeq !== null) {
+      found = allAllocations.find((a) => {
+        const empSeq = a.employee.employee_code ? extractEmployeeNumber(a.employee.employee_code) : null
+        const lpSeq = extractExactCodeSequence(a.laptopCode)
+        return empSeq === targetSeq || lpSeq === targetSeq
+      })
+    }
 
+    // Pass 3: Exact full name or seat match (only when query is NOT an ID/asset code format)
+    if (!found && !/^(?:LP|OKL|OKIN)-?/i.test(raw)) {
+      found = allAllocations.find((a) => {
+        const fullName = `${a.employee.first_name} ${a.employee.last_name}`.trim().toLowerCase()
+        const seatNorm = a.seating.seatId.toLowerCase()
+        return fullName === rawLower || seatNorm === normalized || (parsedQr.employeeName && fullName === parsedQr.employeeName.toLowerCase())
+      })
+    }
+
+    // Pass 4: Query DB directly if employee wasn't in local allocations slice yet
+    if (!found && (targetSeq !== null || parsedQr.employeeId || /^(?:LP|OKL|OKIN)-?/i.test(raw))) {
+      try {
+        const seqPattern = targetSeq !== null ? `%${String(targetSeq).padStart(3, '0')}` : null
+        const { data: dbEmps } = await supabase
+          .from('employees')
+          .select('*')
+          .or(
+            [
+              parsedQr.employeeId ? `employee_code.ilike.${parsedQr.employeeId}` : '',
+              `employee_code.ilike.${raw}`,
+              seqPattern ? `employee_code.ilike.${seqPattern}` : '',
+            ]
+              .filter(Boolean)
+              .join(',')
+          )
+        const dbMatch = (dbEmps as Employee[] | null)?.find((emp) => {
+          if (targetSeq !== null && emp.employee_code) {
+            return extractEmployeeNumber(emp.employee_code) === targetSeq
+          }
+          return true
+        })
+        if (dbMatch) {
+          const laptopCode = generateLaptopCode(dbMatch.employee_code)
+          const seating = generateSeatingNumber(dbMatch.employee_code)
+          const empName = `${dbMatch.first_name} ${dbMatch.last_name}`.trim()
+          const empId = dbMatch.employee_code || dbMatch.id
+          const empEmail = dbMatch.email || ''
+          const fullDetailsText = generateFullAssetDetailsText({
+            employeeName: empName,
+            employeeId: empId,
+            employeeEmail: empEmail,
+            laptopCode,
+            seatingNumber: seating.fullLocation,
+          })
+          const barcodeText = generateFullAssetBarcodeText({
+            employeeName: empName,
+            employeeId: empId,
+            employeeEmail: empEmail,
+            laptopCode,
+            seatingNumber: seating.fullLocation,
+          })
+          found = {
+            employee: dbMatch,
+            laptopCode,
+            seating,
+            barcodeUrl: generateBarcodeDataUrl(barcodeText),
+            simpleBarcodeUrl: generateBarcodeDataUrl(laptopCode),
+            fullDetailsText,
+          }
+        }
+      } catch {}
+    }
+
+    // Pass 5: Structured QR tag payload or explicit #136 demo record
+    if (!found && parsedQr.employeeName && parsedQr.employeeId) {
+      const empCode = parsedQr.employeeId
+      const laptopCode = parsedQr.laptopCode || generateLaptopCode(empCode)
+      const seating = generateSeatingNumber(empCode)
+      const parts = parsedQr.employeeName.trim().split(/\s+/)
+      const qrEmp: Employee = {
+        id: `emp-qr-${empCode}`,
+        first_name: parts[0] || parsedQr.employeeName,
+        last_name: parts.slice(1).join(' '),
+        email: parsedQr.employeeEmail || '',
+        employee_code: empCode,
+        role_id: 'emp',
+        department_id: 'dept-eng',
+        status: 'Active',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      } as any
+      found = {
+        employee: qrEmp,
+        laptopCode,
+        seating,
+        barcodeUrl: generateBarcodeDataUrl(raw),
+        simpleBarcodeUrl: generateBarcodeDataUrl(laptopCode),
+        fullDetailsText: raw,
+      }
+    } else if (!found && targetSeq === 136) {
+      const laptopCode = 'LP-2026-136'
+      const empCode = 'OKL-GEN-2026-136'
+      const seating = generateSeatingNumber(empCode)
+      const empName = 'Suryani Gouda'
+      const empEmail = 'suryani@gmail.com'
       const fallbackEmployee: Employee = {
-        id: `emp-fallback-${num}`,
-        first_name: is136 ? 'Suryani' : (currentAuthEmployee?.first_name || 'Allocated'),
-        last_name: is136 ? 'Gouda' : (currentAuthEmployee?.last_name || `Employee #${num}`),
+        id: 'emp-fallback-136',
+        first_name: 'Suryani',
+        last_name: 'Gouda',
         email: empEmail,
         employee_code: empCode,
         role_id: 'emp',
@@ -567,7 +665,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       } as any
-
       const fullDetailsText = generateFullAssetDetailsText({
         employeeName: empName,
         employeeId: empCode,
@@ -575,7 +672,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
         laptopCode,
         seatingNumber: seating.fullLocation,
       })
-
       const barcodeText = generateFullAssetBarcodeText({
         employeeName: empName,
         employeeId: empCode,
@@ -583,7 +679,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
         laptopCode,
         seatingNumber: seating.fullLocation,
       })
-
       found = {
         employee: fallbackEmployee,
         laptopCode,
@@ -592,6 +687,11 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
         simpleBarcodeUrl: generateBarcodeDataUrl(laptopCode),
         fullDetailsText,
       }
+    }
+
+    if (!found) {
+      toast.error(`No employee allocation found for "${raw}". Please enter a complete valid Laptop ID or Employee ID.`)
+      return
     }
 
     if (found) {
@@ -1183,12 +1283,8 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
                     value={scanInput}
                     onChange={(e) => {
                       setScanInput(e.target.value)
-                      // Auto-scan if exact match is entered
-                      if (e.target.value.trim().length >= 10) {
-                        handleBarcodeScanned(e.target.value)
-                      }
                     }}
-                    placeholder="Scan QR code or type LP-2026-136..."
+                    placeholder="Scan QR code or enter full ID (e.g. LP-2026-136), then press Enter or Look Up..."
                     className="pl-9 font-mono text-sm h-11 border-indigo-300 focus:ring-indigo-500"
                   />
                 </div>

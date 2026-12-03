@@ -194,7 +194,7 @@ export default function InsuranceEnrollmentPage() {
     const now = new Date().toISOString()
 
     try {
-      const { error } = await supabase
+      let { error } = await supabase
         .from('insurance_enrollments')
         .update({
           status: 'approved',
@@ -203,6 +203,25 @@ export default function InsuranceEnrollmentPage() {
           admin_notes: null,
         })
         .eq('id', enrollmentId)
+
+      if (error && (error.message?.includes('admin_notes') || error.message?.includes('Could not find') || error.code === 'PGRST204' || error.code === '42703')) {
+        const retry1 = await supabase
+          .from('insurance_enrollments')
+          .update({
+            status: 'approved',
+            approved_by: approverName,
+            approved_at: now,
+          })
+          .eq('id', enrollmentId)
+        error = retry1.error
+        if (error && (error.message?.includes('Could not find') || error.code === 'PGRST204' || error.code === '42703')) {
+          const retry2 = await supabase
+            .from('insurance_enrollments')
+            .update({ status: 'approved' })
+            .eq('id', enrollmentId)
+          error = retry2.error
+        }
+      }
 
       if (error) throw error
 
@@ -232,13 +251,18 @@ export default function InsuranceEnrollmentPage() {
   // Open Reject Prompt
   const handleOpenReject = (enr: InsuranceEnrollment & { employee?: Employee }) => {
     setRejectingEnrollmentId(enr.id)
-    setRejectReason('Information incomplete or requires correction.')
+    setRejectReason('')
     setIsRejectOpen(true)
   }
 
   // Confirm Rejection
   const handleConfirmReject = async () => {
     if (!rejectingEnrollmentId) return
+    const trimmedReason = rejectReason.trim()
+    if (!trimmedReason) {
+      toast.error('Please enter a reason for rejection.')
+      return
+    }
     setIsActionLoading(true)
     const approverName =
       (employee ? `${employee.first_name} ${employee.last_name}`.trim() : null) ||
@@ -247,15 +271,34 @@ export default function InsuranceEnrollmentPage() {
     const now = new Date().toISOString()
 
     try {
-      const { error } = await supabase
+      let { error } = await supabase
         .from('insurance_enrollments')
         .update({
           status: 'rejected',
           approved_by: approverName,
           approved_at: now,
-          admin_notes: rejectReason.trim() || 'Rejected by HR/Admin',
+          admin_notes: trimmedReason,
         })
         .eq('id', rejectingEnrollmentId)
+
+      if (error && (error.message?.includes('admin_notes') || error.message?.includes('Could not find') || error.code === 'PGRST204' || error.code === '42703')) {
+        const retry1 = await supabase
+          .from('insurance_enrollments')
+          .update({
+            status: 'rejected',
+            approved_by: approverName,
+            approved_at: now,
+          })
+          .eq('id', rejectingEnrollmentId)
+        error = retry1.error
+        if (error && (error.message?.includes('Could not find') || error.code === 'PGRST204' || error.code === '42703')) {
+          const retry2 = await supabase
+            .from('insurance_enrollments')
+            .update({ status: 'rejected' })
+            .eq('id', rejectingEnrollmentId)
+          error = retry2.error
+        }
+      }
 
       if (error) throw error
 
@@ -267,7 +310,7 @@ export default function InsuranceEnrollmentPage() {
                 status: 'rejected',
                 approved_by: approverName,
                 approved_at: now,
-                admin_notes: rejectReason.trim() || 'Rejected by HR/Admin',
+                admin_notes: trimmedReason,
               }
             : item
         )
@@ -281,7 +324,7 @@ export default function InsuranceEnrollmentPage() {
                 status: 'rejected',
                 approved_by: approverName,
                 approved_at: now,
-                admin_notes: rejectReason.trim() || 'Rejected by HR/Admin',
+                admin_notes: trimmedReason,
               }
             : null
         )
@@ -1123,7 +1166,7 @@ export default function InsuranceEnrollmentPage() {
             <form onSubmit={handleSubmit} className="space-y-6">
               {/* 1. Employer & Policy Information */}
               <div className="space-y-4 rounded-lg border p-4 bg-muted/10">
-                <h3 className="font-semibold text-sm flex items-center gap-2 text-slate-900">
+                <h3 className="font-semibold text-sm flex items-center gap-2 text-foreground">
                   <Building className="h-4 w-4 text-indigo-600" /> Employer & Policy Information
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1369,7 +1412,7 @@ export default function InsuranceEnrollmentPage() {
 
               {/* 4. Residential & Permanent Address */}
               <div className="space-y-4 rounded-lg border p-4 bg-muted/10">
-                <h3 className="font-semibold text-sm flex items-center gap-2 text-slate-900">
+                <h3 className="font-semibold text-sm flex items-center gap-2 text-foreground">
                   <Home className="h-4 w-4 text-blue-600" /> Residential & Permanent Address
                 </h3>
                 <div className="space-y-2">
@@ -1423,7 +1466,7 @@ export default function InsuranceEnrollmentPage() {
 
               {/* 5. Additional Details & Bank Info */}
               <div className="space-y-4 rounded-lg border p-4 bg-muted/10">
-                <h3 className="font-semibold text-sm flex items-center gap-2 text-slate-900">
+                <h3 className="font-semibold text-sm flex items-center gap-2 text-foreground">
                   <CreditCard className="h-4 w-4 text-slate-600" /> Reimbursement Bank Account Details
                 </h3>
                 <p className="text-xs text-muted-foreground">

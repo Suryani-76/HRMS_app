@@ -11,6 +11,8 @@ import {
   generateFullAssetDetailsText,
   generateFullAssetBarcodeText,
   extractEmployeeNumber,
+  parseStructuredAssetQrText,
+  extractExactCodeSequence,
 } from '@/lib/barcode'
 import { decodeBarcodeOrQrFromBlob, extractAssetCodeFromText } from '@/lib/qr-decoder'
 import { toast } from 'sonner'
@@ -89,24 +91,48 @@ export default function AssetVerifyPage() {
 
       let matchedEmp: Employee | null = null
 
+      const parsedQr = parseStructuredAssetQrText(raw)
+      const qTarget = (parsedQr.laptopCode || parsedQr.employeeId || cleanCode || raw).trim()
+      const q = raw.toLowerCase()
+      const cleanQ = (cleanCode || '').toLowerCase()
+      const targetSeq = extractExactCodeSequence(qTarget) ?? extractExactCodeSequence(raw)
+
       if (allEmployees && allEmployees.length > 0) {
-        // Try exact match on laptop code derived from employee
+        // Pass 1: Strict exact match (Laptop code, Employee ID, Email, or explicit QR fields)
         matchedEmp = allEmployees.find((emp) => {
           const lp = generateLaptopCode(emp.employee_code).toLowerCase()
           const code = (emp.employee_code || '').toLowerCase()
           const email = (emp.email || '').toLowerCase()
-          const name = `${emp.first_name} ${emp.last_name}`.toLowerCase()
-          const q = raw.toLowerCase()
-          const cleanQ = (cleanCode || '').toLowerCase()
 
-          if (lp === q || code === q || email === q || (cleanQ && (lp === cleanQ || code === cleanQ))) return true
-          if (q.includes(lp) || (code && q.includes(code))) return true
-          if (name.includes(q) || (cleanQ && name.includes(cleanQ))) return true
-          // Match sequence number (e.g. 136)
-          const num = extractEmployeeNumber(emp.employee_code)
-          if (q.endsWith(String(num)) || q === String(num) || (cleanQ && (cleanQ.endsWith(String(num)) || cleanQ === String(num)))) return true
+          if (
+            lp === q ||
+            code === q ||
+            email === q ||
+            (cleanQ && (lp === cleanQ || (code && code === cleanQ))) ||
+            (parsedQr.employeeId && code === parsedQr.employeeId.toLowerCase()) ||
+            (parsedQr.employeeEmail && email === parsedQr.employeeEmail.toLowerCase()) ||
+            (parsedQr.laptopCode && lp === parsedQr.laptopCode.toLowerCase())
+          ) {
+            return true
+          }
           return false
         }) || null
+
+        // Pass 2: Exact numeric sequence equality for complete asset/employee codes (never substring .endsWith)
+        if (!matchedEmp && targetSeq !== null) {
+          matchedEmp = allEmployees.find((emp) => {
+            if (!emp.employee_code) return false
+            return extractEmployeeNumber(emp.employee_code) === targetSeq
+          }) || null
+        }
+
+        // Pass 3: Full name match (only when query is not an asset/employee code prefix)
+        if (!matchedEmp && !/^(?:LP|OKL|OKIN)-?/i.test(q)) {
+          matchedEmp = allEmployees.find((emp) => {
+            const name = `${emp.first_name} ${emp.last_name}`.trim().toLowerCase()
+            return name === q || (parsedQr.employeeName && name === parsedQr.employeeName.toLowerCase())
+          }) || null
+        }
       }
 
       // Restrict regular employees to ONLY their own assigned asset QR code & details

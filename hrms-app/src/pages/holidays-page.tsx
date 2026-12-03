@@ -29,8 +29,13 @@ import { formatDate } from '@/lib/format'
 
 export default function HolidaysPage() {
   const { isManager } = useAuth()
-  const year = new Date().getFullYear()
-  const { data: holidays = [], isLoading } = useHolidays(year)
+  const { data: holidays = [], isLoading } = useHolidays()
+  const todayStr = (() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  })()
+  const upcomingHolidays = holidays.filter((h) => h.date >= todayStr)
+  const pastHolidays = holidays.filter((h) => h.date < todayStr)
   const create = useCreateHoliday()
   const del = useDeleteHoliday()
 
@@ -58,7 +63,7 @@ export default function HolidaysPage() {
     <div>
       <PageHeader
         title="Holidays"
-        description={`Company holidays for ${year}.`}
+        description={`Company holiday schedule (${new Date().getFullYear()} & upcoming).`}
         actions={
           isManager ? (
             <Button onClick={() => setDialog(true)}>
@@ -78,49 +83,95 @@ export default function HolidaysPage() {
             </CardContent>
           </Card>
 
-          <div>
-            <h2 className="mb-3 text-sm font-semibold">Upcoming Holidays</h2>
-            {holidays.length === 0 ? (
-              <EmptyState title="No holidays" description="No holidays scheduled for this year." icon={CalendarDays} />
-            ) : (
-              <div className="space-y-2">
-                {holidays.map((h) => (
-                  <div key={h.id} className="flex items-center justify-between rounded-lg border bg-card p-3">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-warning/10 text-warning">
-                        <CalendarDays className="h-4 w-4" />
+          <div className="space-y-6">
+            <div>
+              <h2 className="mb-3 text-sm font-semibold">Upcoming Holidays</h2>
+              {upcomingHolidays.length === 0 ? (
+                <EmptyState title="No upcoming holidays" description="No upcoming holidays scheduled from today onwards." icon={CalendarDays} />
+              ) : (
+                <div className="space-y-2">
+                  {upcomingHolidays.map((h) => (
+                    <div key={h.id} className="flex items-center justify-between rounded-lg border bg-card p-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-warning/10 text-warning">
+                          <CalendarDays className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium">{h.name}</p>
+                          <p className="text-xs text-muted-foreground">{formatDate(h.date)}</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-sm font-medium">{h.name}</p>
-                        <p className="text-xs text-muted-foreground">{formatDate(h.date)}</p>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={h.is_optional ? 'secondary' : 'warning'}>{h.is_optional ? 'Optional' : 'Holiday'}</Badge>
+                        {isManager && (
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive">
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Delete holiday?</AlertDialogTitle>
+                                <AlertDialogDescription>Remove "{h.name}" from the holiday calendar?</AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => del.mutate(h.id)} className="bg-destructive text-destructive-foreground">
+                                  Delete
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={h.is_optional ? 'secondary' : 'warning'}>{h.is_optional ? 'Optional' : 'Holiday'}</Badge>
-                      {isManager && (
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive">
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Delete holiday?</AlertDialogTitle>
-                              <AlertDialogDescription>Remove "{h.name}" from the holiday calendar?</AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => del.mutate(h.id)} className="bg-destructive text-destructive-foreground">
-                                Delete
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      )}
+                  ))}
+                </div>
+              )}
+            </div>
+            {pastHolidays.length > 0 && (
+              <div>
+                <h2 className="mb-3 text-sm font-semibold text-muted-foreground">Past Holidays</h2>
+                <div className="space-y-2">
+                  {pastHolidays.map((h) => (
+                    <div key={h.id} className="flex items-center justify-between rounded-lg border bg-card/60 p-3 opacity-80">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                          <CalendarDays className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium">{h.name}</p>
+                          <p className="text-xs text-muted-foreground">{formatDate(h.date)}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={h.is_optional ? 'secondary' : 'outline'}>{h.is_optional ? 'Optional' : 'Holiday'}</Badge>
+                        {isManager && (
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive">
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Delete holiday?</AlertDialogTitle>
+                                <AlertDialogDescription>Remove "{h.name}" from the holiday calendar?</AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => del.mutate(h.id)} className="bg-destructive text-destructive-foreground">
+                                  Delete
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             )}
           </div>

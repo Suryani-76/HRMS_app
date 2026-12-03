@@ -115,13 +115,42 @@ export default function MeetingHallPage() {
     return bookings.filter((b) => (b.status ?? '').toLowerCase() === 'pending')
   }, [bookings])
 
+  const getLocalTodayStr = () => {
+    const now = new Date()
+    const y = now.getFullYear()
+    const m = String(now.getMonth() + 1).padStart(2, '0')
+    const d = String(now.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+  }
+
+  const getLocalNowTimeStr = () => {
+    const now = new Date()
+    const hh = String(now.getHours()).padStart(2, '0')
+    const mm = String(now.getMinutes()).padStart(2, '0')
+    return `${hh}:${mm}`
+  }
+
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    const currentEmployeeId = employee?.id || user?.employee_id || allEmployees[0]?.id || ''
+    const currentEmployeeId =
+      employee?.id ||
+      user?.employee_id ||
+      allEmployees.find((emp) => user?.email && emp.email?.toLowerCase() === user.email.toLowerCase())?.id ||
+      ''
 
     const start = new Date(`${startDate}T${startTime}`)
     const end = new Date(`${endDate}T${endTime}`)
+
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      return toast.error('Please enter valid start and end date & time')
+    }
+
+    const nowMinute = new Date()
+    nowMinute.setSeconds(0, 0)
+    if (start.getTime() < nowMinute.getTime()) {
+      return toast.error('Start date & time cannot be in the past')
+    }
 
     if (end <= start) {
       return toast.error('End date & time must be after start date & time')
@@ -263,11 +292,25 @@ export default function MeetingHallPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="grid gap-2">
                     <Label htmlFor="start">Start Time *</Label>
-                    <Input id="start" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required />
+                    <Input
+                      id="start"
+                      type="time"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      min={startDate === getLocalTodayStr() ? getLocalNowTimeStr() : undefined}
+                      required
+                    />
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="end">End Time *</Label>
-                    <Input id="end" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} required />
+                    <Input
+                      id="end"
+                      type="time"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      min={startDate === endDate ? startTime : undefined}
+                      required
+                    />
                   </div>
                 </div>
 

@@ -750,7 +750,11 @@ function ManagerAttendance({
 function EmployeeAttendance() {
   const { user, employee } = useAuth()
   const { data: allEmployees = [] } = useEmployees()
-  const effectiveEmployeeId = employee?.id || user?.employee_id || allEmployees[0]?.id || ''
+  const matchedEmp =
+    employee ||
+    allEmployees.find((e) => e.id === user?.employee_id) ||
+    allEmployees.find((e) => user?.email && e.email?.toLowerCase() === user.email.toLowerCase())
+  const effectiveEmployeeId = matchedEmp?.id || user?.employee_id || user?.id || ''
   const [filterMode, setFilterMode] = useState<'month' | 'date'>('month')
   const [selectedDate, setSelectedDate] = useState(getTodayDateString())
   const [month, setMonth] = useState(currentPayPeriod())
@@ -1012,7 +1016,21 @@ export default function AttendancePage() {
   const [selectedKioskEmployee, setSelectedKioskEmployee] = useState<any>(null)
   const [kioskLocation, setKioskLocation] = useState<GeoLocationData | null>(null)
 
-  const activeEmp = employee || allEmployees.find((e) => e.id === user?.employee_id) || allEmployees[0]
+  const matchedActiveEmp =
+    employee ||
+    allEmployees.find((e) => e.id === user?.employee_id) ||
+    allEmployees.find((e) => user?.email && e.email?.toLowerCase() === user.email.toLowerCase())
+  const activeEmp =
+    matchedActiveEmp ||
+    (user
+      ? ({
+          id: user.employee_id || user.id,
+          first_name: ((user as any).name as string | undefined)?.split(' ')[0] || 'HR',
+          last_name: ((user as any).name as string | undefined)?.split(' ').slice(1).join(' ') || 'Manager',
+          email: user.email,
+          employee_code: user.role?.name?.toUpperCase() === 'HR' ? 'HR-PORTAL' : 'STAFF',
+        } as any)
+      : undefined)
   const targetEmployee = selectedKioskEmployee || activeEmp
 
   const checkIn = useCheckIn()

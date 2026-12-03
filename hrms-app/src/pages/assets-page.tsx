@@ -61,6 +61,8 @@ export default function AssetsPage() {
   // Dialogs
   const [assetDialog, setAssetDialog] = useState(false)
   const [incidentDialog, setIncidentDialog] = useState(false)
+  const [reassignAsset, setReassignAsset] = useState<(Asset & { employee?: Employee }) | null>(null)
+  const [reassignEmpId, setReassignEmpId] = useState('')
 
   // Asset Form State
   const [type, setType] = useState('Laptop')
@@ -150,9 +152,61 @@ export default function AssetsPage() {
     }
   }
 
+  const handleReassignAsset = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!reassignAsset || !reassignEmpId) {
+      toast.error('Please select an employee to assign this asset to.')
+      return
+    }
+    try {
+      const now = new Date().toISOString()
+      const { error } = await supabase
+        .from('assets')
+        .update({
+          assigned_to: reassignEmpId,
+          assigned_at: now,
+          status: 'Active',
+        })
+        .eq('id', reassignAsset.id)
+      if (error) {
+        toast.error(`Failed to assign asset: ${error.message}`)
+        return
+      }
+      toast.success('Asset assigned successfully')
+      setReassignAsset(null)
+      setReassignEmpId('')
+      loadData()
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to assign asset')
+    }
+  }
+
   const handleReportIncident = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!incidentAssetId) return
+    if (!incidentAssetId) {
+      toast.error('Please select an asset.')
+      return
+    }
+    const trimmedReport = incidentReport.trim()
+    const dummyTokens = new Set(['test', 'testing', 'dummy', 'asdf', 'qwerty', 'abc', '123', 'na', 'n/a', 'none', 'nil', 'xyz'])
+    const lettersCount = (trimmedReport.match(/[a-zA-Z]/g) || []).length
+    const isRepeatedChars = /^(.)\1{4,}$/.test(trimmedReport.replace(/\s+/g, ''))
+    if (trimmedReport.length < 10 || lettersCount < 4 || dummyTokens.has(trimmedReport.toLowerCase()) || isRepeatedChars) {
+      toast.error('Please enter a meaningful incident description (at least 10 characters with details, not dummy text).')
+      return
+    }
+
+    const duplicateOpen = incidents.some(
+      (i) =>
+        i.asset_id === incidentAssetId &&
+        i.incident_type === incidentType &&
+        (i.status || 'Pending').toLowerCase() !== 'resolved'
+    )
+    if (duplicateOpen) {
+      toast.error(`An active ${incidentType} incident report already exists for this asset.`)
+      return
+    }
+
     const asset = assets.find(a => a.id === incidentAssetId)
     if (!asset) return
     const targetEmployeeId = asset.assigned_to || employee?.id
@@ -278,8 +332,9 @@ Date:               ______________________
                     <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">Serial/ID</th>
                     {isManager && <th className="px-4 py-3">Assigned To</th>}
-                    <th className="px-4 py-3">Assigned On</th>
+                    <th className="px-4 py-3">Assigned / Created On</th>
                     <th className="px-4 py-3">Status</th>
+                    {isManager && <th className="px-4 py-3 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -292,13 +347,29 @@ Date:               ______________________
                           {a.employee ? `${a.employee.first_name} ${a.employee.last_name}` : 'Unassigned'}
                         </td>
                       )}
-                      <td className="px-4 py-3">{a.assigned_at ? formatDate(a.assigned_at) : '—'}</td>
+                      <td className="px-4 py-3">
+                        {(a.assigned_at || a.created_at) ? formatDate(a.assigned_at || a.created_at!) : '—'}
+                      </td>
                       <td className="px-4 py-3"><StatusPill status={a.status.toLowerCase()} /></td>
+                      {isManager && (
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setReassignAsset(a)
+                              setReassignEmpId(a.assigned_to || '')
+                            }}
+                          >
+                            {a.assigned_to ? 'Reassign' : 'Assign'}
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                   {assets.length === 0 && (
                     <tr>
-                      <td colSpan={isManager ? 5 : 4} className="text-center py-6 text-muted-foreground">No assets found.</td>
+                      <td colSpan={isManager ? 6 : 4} className="text-center py-6 text-muted-foreground">No assets found.</td>
                     </tr>
                   )}
                 </tbody>
@@ -479,6 +550,37 @@ Date:               ______________________
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setIncidentDialog(false)}>Cancel</Button>
               <Button type="submit" variant="destructive">Submit Report</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reassign Asset Dialog */}
+      <Dialog open={!!reassignAsset} onOpenChange={(o) => !o && setReassignAsset(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{reassignAsset?.assigned_to ? 'Reassign Asset' : 'Assign Asset'}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleReassignAsset} className="space-y-4">
+            <div className="space-y-1 text-xs text-muted-foreground">
+              Asset: <strong className="text-foreground">{reassignAsset?.type}</strong> ({reassignAsset?.serial_number || 'N/A'})
+            </div>
+            <div className="space-y-2">
+              <Label>Assign To Employee *</Label>
+              <Select value={reassignEmpId} onValueChange={setReassignEmpId}>
+                <SelectTrigger><SelectValue placeholder="Select Employee" /></SelectTrigger>
+                <SelectContent>
+                  {employees.map((e) => (
+                    <SelectItem key={e.id} value={e.id}>
+                      {e.first_name} {e.last_name} ({e.employee_code || e.email})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReassignAsset(null)}>Cancel</Button>
+              <Button type="submit">Save Assignment</Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -31,6 +31,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useTheme } from '@/components/providers/theme-provider'
 import {
   ClipboardList,
   UserSearch,
@@ -49,6 +50,8 @@ import {
   FileText,
   Clock,
   ArrowRight,
+  Sun,
+  Moon,
   Bell,
   LogOut,
   Info,
@@ -422,8 +425,21 @@ function mapDbCandidateToSnapshot(row: DbCandidateRow): PortalSnapshot | null {
 
 
 // ============================================================================
-// Top navigation — notifications, sign out
+// Top navigation — theme toggle, notifications, sign out
 // ============================================================================
+function ThemeToggle() {
+  const { theme, setTheme } = useTheme()
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      aria-label="Toggle theme"
+    >
+      {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+    </Button>
+  )
+}
 
 interface NotificationItem {
   id: string
@@ -2361,12 +2377,15 @@ export default function CandidatePortalPage() {
     return (
       <div className="flex min-h-screen flex-col bg-muted/30">
         <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
-          <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 sm:px-6">
-            <div className="flex items-center gap-2 font-semibold">
-              <img src={oklutLogo} alt="Oklut" className="h-9 w-auto object-contain" />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-[#00135A]"> Candidate Portal</span>
+          <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+            <div className="flex items-center gap-2.5 font-semibold">
+              <span className="inline-flex items-center rounded-lg bg-white px-2 py-1 shadow-xs">
+                <img src={oklutLogo} alt="Oklut" className="h-8 w-auto object-contain" />
+              </span>
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-indigo-700 dark:from-sky-400 dark:to-indigo-200">Candidate Portal</span>
             </div>
             <div className="flex items-center gap-1.5">
+              <ThemeToggle />
             </div>
           </div>
         </header>
@@ -2432,12 +2451,15 @@ export default function CandidatePortalPage() {
   return (
     <div className="flex min-h-screen flex-col bg-muted/30">
       <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2 font-semibold">
-            <img src={oklutLogo} alt="Oklut" className="h-9 w-auto object-contain" />
-            <span className="hidden sm:inline"> Candidate Portal</span>
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2.5 font-semibold">
+            <span className="inline-flex items-center rounded-lg bg-white px-2 py-1 shadow-xs">
+              <img src={oklutLogo} alt="Oklut" className="h-8 w-auto object-contain" />
+            </span>
+            <span className="hidden sm:inline text-foreground">Candidate Portal</span>
           </div>
           <div className="flex items-center gap-1.5">
+            <ThemeToggle />
             <NotificationBell notifications={notifications} onMarkAllRead={handleMarkAllAsRead} onMarkAsRead={handleMarkAsRead} />
             <Button variant="outline" size="sm" onClick={handleSignOut}>
               <LogOut className="mr-1.5 h-4 w-4" /> Sign Out
@@ -2446,9 +2468,9 @@ export default function CandidatePortalPage() {
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 p-6 pt-6 md:p-12 md:pt-8">
+      <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-6 sm:px-6 md:py-8">
         <div>
-          <h1 className="inline-block text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-[#00135A] text-3xl font-bold tracking-tight">Application Status</h1>
+          <h1 className="inline-block text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-indigo-700 dark:from-sky-400 dark:to-indigo-200 text-3xl font-bold tracking-tight">Application Status</h1>
           <p className="text-muted-foreground">Welcome back, {candidate.name}</p>
         </div>
 
@@ -2504,7 +2526,7 @@ export default function CandidatePortalPage() {
                     .map(i => (
                     <div key={i.id} className="p-3.5 border rounded-xl bg-card shadow-sm">
                       <div className="flex justify-between font-medium items-center">
-                        <span className="font-semibold text-slate-900">{i.round}</span>
+                        <span className="font-semibold text-foreground">{i.round}</span>
                         <StatusPill status={i.status || 'scheduled'} />
                       </div>
                       <div className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5">
@@ -2876,7 +2898,7 @@ export default function CandidatePortalPage() {
                           <Clock className="h-5 w-5 animate-spin" />
                         </div>
                         <div>
-                          <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                          <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
                             Pre-Offer Verification Documents Under Review
                           </CardTitle>
                           <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -3102,7 +3124,7 @@ export default function CandidatePortalPage() {
                         <Lock className="h-5 w-5" />
                       </div>
                       <div>
-                        <CardTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                        <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
                           Terms Accepted ✓ — Pending Offer Letter Release
                         </CardTitle>
                         <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -3838,13 +3860,13 @@ function ExamRound({
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-indigo-50/95 backdrop-blur px-4 py-3 shadow-sm">
-                <span className="text-sm font-semibold text-indigo-950 flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-indigo-600" />
+              <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/95 dark:bg-indigo-950/80 backdrop-blur px-4 py-3 shadow-sm">
+                <span className="text-sm font-semibold text-indigo-950 dark:text-indigo-100 flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                   Answered: {SCREENING_WRITTEN_QUESTIONS.filter((wq) => countScreeningWords(writtenResponses[wq.id] || '') > 0).length} / {SCREENING_WRITTEN_QUESTIONS.length}
                 </span>
-                <span className={`flex items-center gap-1.5 font-mono font-bold bg-white px-3 py-1 rounded-md border ${
-                  safeTimeLeft <= 60 ? 'text-red-600 border-red-200 animate-pulse' : 'text-indigo-700 border-indigo-200'
+                <span className={`flex items-center gap-1.5 font-mono font-bold bg-background px-3 py-1 rounded-md border ${
+                  safeTimeLeft <= 60 ? 'text-red-600 border-red-200 animate-pulse' : 'text-indigo-700 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700'
                 }`}>
                   <Timer className="h-4 w-4" /> {mm}:{ss}
                 </span>
@@ -3853,7 +3875,7 @@ function ExamRound({
               {/* Personality Development & Workplace Scenario Questions (Max 100 words each) */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b pb-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
                     Personality Development Questions ({SCREENING_WRITTEN_QUESTIONS.length} Questions · Max {SCREENING_MAX_WORDS_PER_ANSWER} words each)
                   </h4>
                 </div>
@@ -3862,10 +3884,10 @@ function ExamRound({
                   const wc = countScreeningWords(ansText)
                   const atLimit = wc >= wq.maxWords
                   return (
-                    <div key={wq.id} className="rounded-xl border border-indigo-100 bg-card p-4 space-y-2.5 shadow-sm">
+                    <div key={wq.id} className="rounded-xl border border-indigo-100 dark:border-indigo-900/50 bg-card p-4 space-y-2.5 shadow-sm">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="font-semibold text-sm text-slate-900 leading-snug">
-                          <span className="text-indigo-600 mr-1.5">Q{wIdx + 1}.</span> {wq.question}
+                        <div className="font-semibold text-sm text-foreground leading-snug">
+                          <span className="text-indigo-600 dark:text-indigo-400 mr-1.5">Q{wIdx + 1}.</span> {wq.question}
                         </div>
                         <Badge
                           variant="outline"
@@ -3874,7 +3896,7 @@ function ExamRound({
                               ? 'border-red-300 bg-red-50 text-red-700'
                               : wc >= 85
                                 ? 'border-amber-300 bg-amber-50 text-amber-700'
-                                : 'text-slate-600'
+                                : 'text-muted-foreground'
                           }`}
                         >
                           {wc} / {wq.maxWords} words

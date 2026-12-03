@@ -88,8 +88,8 @@ export function ExcelPayrollImportModal({
 
   const processFile = async (selectedFile: File) => {
     const name = selectedFile.name.toLowerCase()
-    if (!name.endsWith('.xlsx') && !name.endsWith('.xls') && !name.endsWith('.csv')) {
-      toast.error('Please upload an Excel spreadsheet (.xlsx, .xls) or CSV file.')
+    if (!name.endsWith('.xlsx') && !name.endsWith('.csv')) {
+      toast.error('Please upload an Excel spreadsheet (.xlsx) or CSV file.')
       return
     }
 
@@ -175,7 +175,7 @@ export function ExcelPayrollImportModal({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.csv"
                 onChange={handleFileChange}
                 className="hidden"
               />
@@ -196,15 +196,12 @@ export function ExcelPayrollImportModal({
                     Click to select or drag & drop payroll Excel sheet
                   </h4>
                   <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                    Supports Microsoft Excel (.xlsx, .xls) and CSV files. Standard salary headers
+                    Supports Microsoft Excel (.xlsx) and CSV files. Standard salary headers
                     like Basic, HRA, Allowances, Deductions, Net Pay, etc., are automatically recognized.
                   </p>
                   <div className="flex items-center gap-2 mt-4">
                     <Badge variant="outline" className="text-[11px] font-normal">
                       .XLSX
-                    </Badge>
-                    <Badge variant="outline" className="text-[11px] font-normal">
-                      .XLS
                     </Badge>
                     <Badge variant="outline" className="text-[11px] font-normal">
                       .CSV

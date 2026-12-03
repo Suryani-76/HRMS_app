@@ -1,4 +1,5 @@
-import * as XLSX from 'xlsx'
+import readXlsxFile from 'read-excel-file/universal'
+import writeXlsxFile, { type SheetData } from 'write-excel-file/browser'
 import { supabase } from '@/lib/supabase'
 import type { Employee, PayrollProfile } from '@/lib/database.types'
 
@@ -44,18 +45,49 @@ export interface ExcelPayrollParseResult {
 // ----------------------------------------------------------------------------
 // 1. Download Pre-Filled Excel Template
 // ----------------------------------------------------------------------------
-export function downloadPayrollTemplate(
+const PAYROLL_TEMPLATE_COLUMNS = [
+  { header: 'Employee Code', width: 18 },
+  { header: 'Employee Name', width: 24 },
+  { header: 'Email', width: 28 },
+  { header: 'Department', width: 16 },
+  { header: 'Designation', width: 20 },
+  { header: 'Pay Period', width: 12 },
+  { header: 'Basic Salary', width: 14 },
+  { header: 'HRA', width: 12 },
+  { header: 'Allowances', width: 14 },
+  { header: 'Bonus', width: 12 },
+  { header: 'Deductions', width: 14 },
+  { header: 'Provident Fund (PF)', width: 18 },
+  { header: 'Tax (TDS)', width: 14 },
+  { header: 'Present Days', width: 14 },
+  { header: 'Total Days', width: 12 },
+  { header: 'Net Salary', width: 16 },
+  { header: 'Status', width: 12 },
+  { header: 'Bank Name', width: 18 },
+  { header: 'Bank Account', width: 20 },
+  { header: 'IFSC Code', width: 14 },
+] as const
+
+/**
+ * Builds typed 2D sheet rows for the pre-filled payroll Excel template.
+ */
+export function buildPayrollTemplateSheetData(
   employees: Employee[],
   profiles: PayrollProfile[] = [],
   period: string
-) {
+): SheetData {
   const profileMap = new Map<string, PayrollProfile>()
   profiles.forEach((p) => profileMap.set(p.employee_id, p))
 
   const [y, m] = period.split('-').map(Number)
   const daysInMonth = y && m ? new Date(y, m, 0).getDate() : 30
 
-  const data = employees.map((emp) => {
+  const headerRow = PAYROLL_TEMPLATE_COLUMNS.map((c) => ({
+    value: c.header,
+    fontWeight: 'bold' as const,
+  }))
+
+  const bodyRows = employees.map((emp) => {
     const prof = profileMap.get(emp.id)
     const basic = Number(prof?.basic_salary ?? emp.basic_salary ?? 0)
     const hra = Number(prof?.hra ?? emp.hra ?? 0)
@@ -67,59 +99,49 @@ export function downloadPayrollTemplate(
     const deductions = 0
     const net = Number((gross - deductions - pf - tax).toFixed(2))
 
-    return {
-      'Employee Code': emp.employee_code || '',
-      'Employee Name': `${emp.first_name} ${emp.last_name}`.trim(),
-      'Email': emp.email || '',
-      'Department': emp.department?.name || '',
-      'Designation': emp.designation?.name || '',
-      'Pay Period': period,
-      'Basic Salary': basic,
-      'HRA': hra,
-      'Allowances': allowances,
-      'Bonus': bonus,
-      'Deductions': deductions,
-      'Provident Fund (PF)': pf,
-      'Tax (TDS)': tax,
-      'Present Days': daysInMonth,
-      'Total Days': daysInMonth,
-      'Net Salary': net > 0 ? net : (gross > 0 ? gross : 0),
-      'Status': 'generated',
-      'Bank Name': prof?.bank_name || emp.bank_name || '',
-      'Bank Account': prof?.bank_account || emp.bank_account_number || '',
-      'IFSC Code': prof?.ifsc_code || emp.ifsc_code || '',
-    }
+    return [
+      emp.employee_code || '',
+      `${emp.first_name} ${emp.last_name}`.trim(),
+      emp.email || '',
+      emp.department?.name || '',
+      emp.designation?.name || '',
+      period,
+      basic,
+      hra,
+      allowances,
+      bonus,
+      deductions,
+      pf,
+      tax,
+      daysInMonth,
+      daysInMonth,
+      net > 0 ? net : gross > 0 ? gross : 0,
+      'generated',
+      prof?.bank_name || emp.bank_name || '',
+      prof?.bank_account || emp.bank_account_number || '',
+      prof?.ifsc_code || emp.ifsc_code || '',
+    ]
   })
 
-  const ws = XLSX.utils.json_to_sheet(data)
+  return [headerRow, ...bodyRows]
+}
 
-  // Configure column widths
-  ws['!cols'] = [
-    { wch: 18 }, // Employee Code
-    { wch: 24 }, // Name
-    { wch: 28 }, // Email
-    { wch: 16 }, // Department
-    { wch: 20 }, // Designation
-    { wch: 12 }, // Pay Period
-    { wch: 14 }, // Basic
-    { wch: 12 }, // HRA
-    { wch: 14 }, // Allowances
-    { wch: 12 }, // Bonus
-    { wch: 14 }, // Deductions
-    { wch: 18 }, // PF
-    { wch: 14 }, // Tax
-    { wch: 14 }, // Present Days
-    { wch: 12 }, // Total Days
-    { wch: 16 }, // Net Salary
-    { wch: 12 }, // Status
-    { wch: 18 }, // Bank Name
-    { wch: 20 }, // Bank Account
-    { wch: 14 }, // IFSC
-  ]
+export function downloadPayrollTemplate(
+  employees: Employee[],
+  profiles: PayrollProfile[] = [],
+  period: string
+) {
+  const sheetData = buildPayrollTemplateSheetData(employees, profiles, period)
+  const sheetTitle = `Payroll ${period}`.slice(0, 31)
 
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, `Payroll ${period}`)
-  XLSX.writeFile(wb, `Payroll_Template_${period}.xlsx`)
+  void writeXlsxFile(sheetData, {
+    sheet: sheetTitle,
+    columns: PAYROLL_TEMPLATE_COLUMNS.map((c) => ({ width: c.width })),
+  })
+    .toFile(`Payroll_Template_${period}.xlsx`)
+    .catch((err) => {
+      console.error('Payroll template download failed:', err)
+    })
 }
 
 // ----------------------------------------------------------------------------
@@ -137,25 +159,141 @@ function parseNumber(val: any, fallback = 0): number {
   return isNaN(num) ? fallback : num
 }
 
+function isOle2BinaryXls(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  )
+}
+
+function isZipArchive(bytes: Uint8Array): boolean {
+  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05 || bytes[2] === 0x07)
+}
+
+function detectCsvDelimiter(firstLine: string): string {
+  let inQuotes = false
+  const counts: Record<string, number> = { ',': 0, ';': 0, '\t': 0 }
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i]
+    if (ch === '"') {
+      inQuotes = !inQuotes
+    } else if (!inQuotes && ch in counts) {
+      counts[ch] += 1
+    }
+  }
+  if (counts['\t'] > counts[','] && counts['\t'] >= counts[';']) return '\t'
+  if (counts[';'] > counts[',']) return ';'
+  return ','
+}
+
+function parseDelimitedTextRows(rawText: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, '')
+  const firstNonEmpty = text.split(/\r\n|\n|\r/).find((line) => line.trim().length > 0) || ''
+  const delimiter = detectCsvDelimiter(firstNonEmpty)
+
+  const rows: string[][] = []
+  let currentRow: string[] = []
+  let currentField = ''
+  let inQuotes = false
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          currentField += '"'
+          i += 1
+        } else {
+          inQuotes = false
+        }
+      } else {
+        currentField += ch
+      }
+      continue
+    }
+
+    if (ch === '"') {
+      inQuotes = true
+    } else if (ch === delimiter) {
+      currentRow.push(currentField)
+      currentField = ''
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1
+      currentRow.push(currentField)
+      rows.push(currentRow)
+      currentRow = []
+      currentField = ''
+    } else {
+      currentField += ch
+    }
+  }
+
+  if (currentField.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentField)
+    rows.push(currentRow)
+  }
+
+  return rows.filter((row) => row.some((cell) => cell.trim() !== ''))
+}
+
+function sheetRowsToRecords(rows: unknown[][]): Record<string, unknown>[] {
+  const nonEmptyRows = rows.filter((row) =>
+    row.some((cell) => cell !== null && cell !== undefined && String(cell).trim() !== '')
+  )
+  if (nonEmptyRows.length <= 1) return []
+
+  const headers = nonEmptyRows[0].map((cell) =>
+    cell === null || cell === undefined ? '' : String(cell).trim()
+  )
+
+  return nonEmptyRows.slice(1).map((row) => {
+    const record: Record<string, unknown> = Object.create(null)
+    headers.forEach((header, idx) => {
+      if (!header || header === '__proto__' || header === 'constructor' || header === 'prototype') return
+      const val = row[idx]
+      record[header] = val === null || val === undefined ? '' : val
+    })
+    return record
+  })
+}
+
 export async function parsePayrollExcel(
   file: File,
   employees: Employee[],
   defaultPeriod: string
 ): Promise<ExcelPayrollParseResult> {
   const arrayBuffer = await file.arrayBuffer()
-  const wb = XLSX.read(arrayBuffer, { type: 'array' })
+  const bytes = new Uint8Array(arrayBuffer)
+  const lowerName = file.name.toLowerCase()
 
-  if (!wb.SheetNames || wb.SheetNames.length === 0) {
-    throw new Error('The uploaded Excel file does not contain any sheets.')
+  if (isOle2BinaryXls(bytes)) {
+    throw new Error('Legacy binary .xls format is not supported. Please save the file as .xlsx or .csv and upload again.')
   }
 
-  // Find sheet: prefer one with "payroll" or "salary", else first sheet
-  const sheetName =
-    wb.SheetNames.find((s) => s.toLowerCase().includes('payroll') || s.toLowerCase().includes('salary')) ||
-    wb.SheetNames[0]
+  let rawRows: Record<string, unknown>[] = []
 
-  const sheet = wb.Sheets[sheetName]
-  const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, { defval: '' })
+  if (isZipArchive(bytes) || lowerName.endsWith('.xlsx')) {
+    const sheets = await readXlsxFile(arrayBuffer)
+    if (!sheets || sheets.length === 0) {
+      throw new Error('The uploaded Excel file does not contain any sheets.')
+    }
+
+    const sheet =
+      sheets.find((s) => s.sheet.toLowerCase().includes('payroll') || s.sheet.toLowerCase().includes('salary')) ||
+      sheets[0]
+
+    rawRows = sheetRowsToRecords(sheet.data)
+  } else {
+    const text = new TextDecoder('utf-8').decode(bytes)
+    rawRows = sheetRowsToRecords(parseDelimitedTextRows(text))
+  }
 
   if (rawRows.length === 0) {
     throw new Error('The uploaded Excel sheet contains no data rows.')
@@ -192,10 +330,13 @@ export async function parsePayrollExcel(
   rawRows.forEach((row, idx) => {
     const rowNum = idx + 2 // 1-based + 1 header row
 
-    // Map normalized keys to row values
-    const normMap: Record<string, any> = {}
+    // Map normalized keys to row values using a null-prototype object
+    const normMap: Record<string, any> = Object.create(null)
     Object.keys(row).forEach((k) => {
-      normMap[normalizeKey(k)] = row[k]
+      const normalized = normalizeKey(k)
+      if (normalized) {
+        normMap[normalized] = row[k]
+      }
     })
 
     // Look for identifier
@@ -261,15 +402,19 @@ export async function parsePayrollExcel(
     }
 
     // Determine row pay period
-    let rowPeriod = String(
+    const rawPeriodVal =
       normMap['payperiod'] ||
       normMap['period'] ||
       normMap['month'] ||
       detectedPeriod
-    ).trim()
 
-    // If Excel has format like '2026-11' or 'Nov 2026' or Date serial
-    if (rowPeriod && rowPeriod.length === 7 && rowPeriod.includes('-')) {
+    let rowPeriod =
+      rawPeriodVal instanceof Date && !Number.isNaN(rawPeriodVal.getTime())
+        ? `${rawPeriodVal.getUTCFullYear()}-${String(rawPeriodVal.getUTCMonth() + 1).padStart(2, '0')}`
+        : String(rawPeriodVal).trim()
+
+    // If Excel has format like '2026-11'
+    if (rowPeriod && /^\d{4}-\d{2}$/.test(rowPeriod)) {
       detectedPeriod = rowPeriod
     } else {
       rowPeriod = detectedPeriod

@@ -125,8 +125,8 @@ export default function ServiceRequestsPage() {
     try {
       setLoading(true)
       const { accessible, my } = await fetchAuthorizedServiceRequests({
-        employeeId: employee?.id,
-        employeeEmail: employee?.email,
+        employeeId: employee?.id || user?.employee_id || user?.id,
+        employeeEmail: employee?.email || user?.email || undefined,
         canManage: isHROrAdmin,
       })
       setRequests(accessible)
@@ -238,7 +238,7 @@ export default function ServiceRequestsPage() {
       return
     }
 
-    const currentEmpId = employee?.id || user?.employee_id || 'emp-self'
+    const currentEmpId = employee?.id || user?.employee_id || user?.id || 'emp-self'
     const currentEmpName = employee
       ? `${employee.first_name} ${employee.last_name}`.trim()
       : user?.email?.split('@')[0] || 'Employee'

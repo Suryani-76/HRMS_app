@@ -79,3 +79,33 @@ export function todayISO(): string {
 export function toDateInput(date?: string | null): string {
   return date ? (date.length > 10 ? date.slice(0, 10) : date) : ''
 }
+
+export function getMaxDobForAge(minYears = 18): string {
+  const today = new Date()
+  const cutoff = new Date(today.getFullYear() - minYears, today.getMonth(), today.getDate())
+  const yyyy = cutoff.getFullYear()
+  const mm = String(cutoff.getMonth() + 1).padStart(2, '0')
+  const dd = String(cutoff.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+export function isMinimumAge(dobStr?: string | null, minYears = 18): boolean {
+  if (!dobStr) return false
+  const match = dobStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const dobDate = new Date(year, month - 1, day)
+  if (
+    Number.isNaN(dobDate.getTime()) ||
+    dobDate.getFullYear() !== year ||
+    dobDate.getMonth() !== month - 1 ||
+    dobDate.getDate() !== day
+  ) {
+    return false
+  }
+  const today = new Date()
+  const cutoff = new Date(today.getFullYear() - minYears, today.getMonth(), today.getDate())
+  return dobDate <= cutoff
+}

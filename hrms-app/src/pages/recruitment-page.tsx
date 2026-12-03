@@ -75,7 +75,7 @@ import {
   useDepartments,
 } from '@/hooks/use-queries'
 import { useAuth } from '@/features/auth/auth-context'
-import { formatDate, formatDateTime, formatCurrency } from '@/lib/format'
+import { formatDate, formatDateTime, formatCurrency, getMaxDobForAge, isMinimumAge } from '@/lib/format'
 
 function JobsTab() {
   const { isManager } = useAuth()
@@ -1034,10 +1034,21 @@ function CandidatesTab() {
   const [source, setSource] = useState('')
   const [resumeUrl, setResumeUrl] = useState('')
   const [directDocsMode, setDirectDocsMode] = useState(false)
+  const maxDob18 = getMaxDobForAge(18)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!name.trim() || !email.trim()) return
+
+    if (!dob || !isMinimumAge(dob, 18)) {
+      toast.error('Candidate must be at least 18 years old. Please select a valid Date of Birth.')
+      return
+    }
+
+    if (!resumeUrl) {
+      toast.error('Resume / CV upload is mandatory.')
+      return
+    }
 
     const cleanPhone = phone.replace(/\D/g, '').slice(0, 10)
     if (phone.trim() && cleanPhone.length !== 10) {
@@ -1047,7 +1058,7 @@ function CandidatesTab() {
 
     const ats_score = Math.floor(Math.random() * 35) + 65
     const refId = 'CAND-' + Math.random().toString(36).substring(2, 8).toUpperCase()
-    const birthDate = dob || '2000-01-01'
+    const birthDate = dob
 
     const initialStatus = directDocsMode ? 'Document Collection' : 'Applied'
     const notesTag = directDocsMode ? '[DIRECT_DOCS: true]\n[DOCS_REQUESTED: true]' : undefined
@@ -1887,9 +1898,13 @@ function CandidatesTab() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Date of Birth * (Portal Password)</Label>
-                <Input type="date" value={dob} onChange={(e) => setDob(e.target.value)} required />
-                <p className="text-[11px] text-muted-foreground">Used as candidate's portal login password.</p>
+                <Label>Date of Birth * (18+ yrs · Portal Password)</Label>
+                <Input type="date" max={maxDob18} value={dob} onChange={(e) => setDob(e.target.value)} required />
+                {dob && !isMinimumAge(dob, 18) ? (
+                  <p className="text-[11px] font-medium text-destructive">Must be at least 18 years old (on or before {maxDob18}).</p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">Used as candidate's portal login password.</p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>Job opening</Label>
@@ -1916,13 +1931,19 @@ function CandidatesTab() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Resume/CV Document</Label>
+                <Label>Resume/CV Document <span className="text-destructive">*</span></Label>
                 <Input
                   type="file"
                   accept=".pdf,.doc,.docx"
+                  required={!resumeUrl}
                   onChange={(e) => {
                     const file = e.target.files?.[0]
                     if (file) {
+                      if (file.size > 5 * 1024 * 1024) {
+                        toast.error('Resume file size must be 5MB or less.')
+                        e.target.value = ''
+                        return
+                      }
                       const reader = new FileReader()
                       reader.onload = () => {
                         if (typeof reader.result === 'string') {
@@ -1933,7 +1954,7 @@ function CandidatesTab() {
                     }
                   }}
                 />
-                <p className="text-[11px] text-muted-foreground">Upload resume (PDF/DOC) to calculate ATS score.</p>
+                <p className="text-[11px] text-muted-foreground">Mandatory: Upload resume (PDF/DOC, max 5MB) to calculate ATS score.</p>
               </div>
             </div>
 

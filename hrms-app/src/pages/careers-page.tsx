@@ -14,6 +14,7 @@ import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Logo } from '@/components/ui/logo'
 import { sendCandidateApplicationEmail, getEffectivePortalUrl } from '@/lib/api/email'
+import { getMaxDobForAge, isMinimumAge } from '@/lib/format'
 
 export default function CareersPage() {
   const [jobs, setJobs] = useState<JobOpening[]>([])
@@ -30,6 +31,7 @@ export default function CareersPage() {
   const [resumeName, setResumeName] = useState('')
   const [coverLetter, setCoverLetter] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const maxDob18 = getMaxDobForAge(18)
 
   const [submittedSuccess, setSubmittedSuccess] = useState<{
     name: string
@@ -61,6 +63,14 @@ export default function CareersPage() {
     if (!selectedJob || !name || !email) return
     if (!dob) {
       toast.error('Date of Birth is mandatory to apply.')
+      return
+    }
+    if (!isMinimumAge(dob, 18)) {
+      toast.error('Applicant must be at least 18 years old. Please enter a valid Date of Birth.')
+      return
+    }
+    if (!resumeUrl || !resumeName) {
+      toast.error('Please upload your Resume / CV before submitting your application.')
       return
     }
     setIsSubmitting(true)
@@ -158,6 +168,7 @@ export default function CareersPage() {
     setPhone('')
     setDob('')
     setResumeUrl('')
+    setResumeName('')
     setCoverLetter('')
   }
 
@@ -394,18 +405,39 @@ export default function CareersPage() {
               </div>
               <div className="space-y-3">
                 <Label className="text-slate-700 font-medium">
-                  Date of Birth <span className="text-rose-500">*</span> <span className="text-xs text-muted-foreground font-normal">(Portal Password)</span>
+                  Date of Birth <span className="text-rose-500">*</span> <span className="text-xs text-muted-foreground font-normal">(18+ yrs · Portal Password)</span>
                 </Label>
-                <Input type="date" required value={dob} onChange={e => setDob(e.target.value)} className="h-12 bg-slate-50 border-slate-200 focus-visible:ring-indigo-600" />
+                <Input
+                  type="date"
+                  required
+                  max={maxDob18}
+                  value={dob}
+                  onChange={e => setDob(e.target.value)}
+                  className="h-12 bg-slate-50 border-slate-200 focus-visible:ring-indigo-600"
+                />
+                {dob && !isMinimumAge(dob, 18) && (
+                  <p className="text-xs font-medium text-rose-600">
+                    Applicant must be at least 18 years old (on or before {maxDob18}).
+                  </p>
+                )}
               </div>
             </div>
             
             <div className="space-y-3">
-              <Label className="text-slate-700 font-medium">Resume / CV</Label>
-              <div className="border-2 border-dashed border-slate-200 rounded-xl p-6 bg-slate-50 hover:bg-slate-100 transition-colors relative group cursor-pointer">
+              <Label className="text-slate-700 font-medium">
+                Resume / CV <span className="text-rose-500">*</span>
+              </Label>
+              <div className={`border-2 border-dashed rounded-xl p-6 transition-colors relative group cursor-pointer ${
+                resumeName ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+              }`}>
                 <Input type="file" accept=".pdf,.doc,.docx" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onChange={e => {
                   const file = e.target.files?.[0]
                   if (file) {
+                    if (file.size > 5 * 1024 * 1024) {
+                      toast.error('Resume file size must be 5MB or less.')
+                      e.target.value = ''
+                      return
+                    }
                     setResumeName(file.name)
                     const reader = new FileReader()
                     reader.onload = (ev) => {
@@ -415,9 +447,9 @@ export default function CareersPage() {
                   }
                 }} />
                 <div className="flex flex-col items-center justify-center gap-2 text-slate-500">
-                  <UploadCloud className="h-8 w-8 text-indigo-400 group-hover:text-indigo-600 transition-colors" />
-                  <span className="font-medium text-slate-700">{resumeName || 'Click to upload or drag and drop'}</span>
-                  <span className="text-xs">PDF, DOC, DOCX (Max 5MB)</span>
+                  <UploadCloud className={`h-8 w-8 transition-colors ${resumeName ? 'text-emerald-600' : 'text-indigo-400 group-hover:text-indigo-600'}`} />
+                  <span className="font-medium text-slate-700">{resumeName || 'Click to upload or drag and drop (Required)'}</span>
+                  <span className="text-xs">PDF, DOC, DOCX (Max 5MB · Mandatory)</span>
                 </div>
               </div>
             </div>

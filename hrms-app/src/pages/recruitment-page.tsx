@@ -6,7 +6,6 @@ import { Briefcase, Plus, Loader2, Pencil, Trash2, CalendarClock, FileText, Mail
 import {
   sendCandidateApplicationEmail,
   sendCandidateStatusAlertEmail,
-  sendOfferLetterReleasedAlertEmail,
   sendRoundClearedAlertEmail,
   getEffectivePortalUrl,
   broadcastJobOpeningToEmployees,
@@ -863,6 +862,22 @@ function ScreeningAssessmentViewer({
   )
 }
 
+const RESUME_DECISION_OPTIONS = [
+  { value: 'Shortlisted', label: 'Pass' },
+  { value: 'Rejected', label: 'Reject' },
+] as const
+
+function normalizeResumeDecisionValue(status?: string | null): 'Shortlisted' | 'Rejected' | '' {
+  const s = (status || '').trim().toLowerCase()
+  if (!s || s === 'applied' || s === 'pending' || s === 'in review') return ''
+  if (s === 'rejected' || s === 'reject' || s === 'disqualified' || s === 'failed') return 'Rejected'
+  return 'Shortlisted'
+}
+
+function isCandidateEligibleForInterview(status?: string | null): boolean {
+  return normalizeResumeDecisionValue(status) === 'Shortlisted'
+}
+
 function CandidatesTab() {
   const navigate = useNavigate()
   const { data: candidates = [], isLoading } = useCandidates()
@@ -1113,7 +1128,11 @@ function CandidatesTab() {
     setName(''); setEmail(''); setPhone(''); setDob(''); setJobId(''); setSource(''); setResumeUrl(''); setDirectDocsMode(false)
   }
 
-  const stageOptions = ['Applied', 'Screening', 'Shortlisted', 'Technical Round', 'HR Round', 'Document Collection', 'Documents Verified', 'Offer Sent', 'Hired', 'Rejected']
+  const stageFilterOptions = [
+    { value: 'Applied', label: 'Pending Review' },
+    { value: 'Shortlisted', label: 'Pass (Shortlisted)' },
+    { value: 'Rejected', label: 'Reject (Rejected)' },
+  ]
 
   const filteredCandidates = candidates.filter((c) => {
     const matchesSearch =
@@ -1123,7 +1142,12 @@ function CandidatesTab() {
       (c.job_opening?.title && c.job_opening.title.toLowerCase().includes(searchQuery.toLowerCase())) ||
       ((c as any).reference_id && (c as any).reference_id.toLowerCase().includes(searchQuery.toLowerCase()))
 
-    const matchesStage = stageFilter === 'all' || (c.status ?? 'Applied').toLowerCase() === stageFilter.toLowerCase()
+    const normalizedDecision = normalizeResumeDecisionValue(c.status)
+    const matchesStage =
+      stageFilter === 'all' ||
+      (stageFilter === 'Applied' && normalizedDecision === '') ||
+      (stageFilter === 'Shortlisted' && normalizedDecision === 'Shortlisted') ||
+      (stageFilter === 'Rejected' && normalizedDecision === 'Rejected')
 
     return matchesSearch && matchesStage
   })
@@ -1143,13 +1167,13 @@ function CandidatesTab() {
             />
           </div>
           <Select value={stageFilter} onValueChange={setStageFilter}>
-            <SelectTrigger className="h-9 w-40">
-              <SelectValue placeholder="All Stages" />
+            <SelectTrigger className="h-9 w-44">
+              <SelectValue placeholder="All Statuses" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Stages</SelectItem>
-              {stageOptions.map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+              <SelectItem value="all">All Statuses</SelectItem>
+              {stageFilterOptions.map((s) => (
+                <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -1346,135 +1370,105 @@ function CandidatesTab() {
 
                       {/* Stage Selector */}
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Select
-                            value={c.status ?? 'Applied'}
-                            onValueChange={async (v) => {
-                              const existingNotes = (c as any)?.notes || ''
-                              let updatedNotes = existingNotes
-                              const sLower = v.toLowerCase()
-                              if (sLower === 'document collection' || sLower.includes('collect doc')) {
-                                if (!updatedNotes.includes('[DIRECT_DOCS: true]')) updatedNotes = `${updatedNotes}\n[DIRECT_DOCS: true]`.trim()
-                                if (!updatedNotes.includes('[DOCS_REQUESTED: true]')) updatedNotes = `${updatedNotes}\n[DOCS_REQUESTED: true]`.trim()
-                              }
+                        {(() => {
+                          const resumeDecision = normalizeResumeDecisionValue(c.status)
+                          const rawStatusLower = (c.status || 'Applied').trim().toLowerCase()
+                          const hasProgressedStage =
+                            resumeDecision === 'Shortlisted' &&
+                            !['shortlisted', 'pass', 'passed'].includes(rawStatusLower)
 
-                              updateStatus.mutate({ id: c.id, status: v, notes: updatedNotes })
-                              toast.success(`Updated ${c.name} to "${v}"`)
+                          return (
+                            <div className="flex flex-col gap-1.5">
+                              <div className="flex items-center gap-2">
+                                <Select
+                                  value={resumeDecision || undefined}
+                                  onValueChange={async (v) => {
+                                    updateStatus.mutate({ id: c.id, status: v })
+                                    toast.success(
+                                      v === 'Shortlisted'
+                                        ? `${c.name} marked Pass (Shortlisted) — ready for Interview scheduling`
+                                        : `${c.name} marked Reject`
+                                    )
 
-                              // Trigger automated stage email alert
-                              try {
-                                if (c.email) {
-                                  const refId = (c as any).reference_id || (c as any).temp_id || c.id.slice(0, 8).toUpperCase()
-                                  const jobTitle = c.job_opening?.title || 'Position'
-
-                                  if (sLower === 'document collection' || sLower.includes('collect doc')) {
-                                    const res = await sendDocsRequiredAlertEmail({
-                                      candidateName: c.name,
-                                      candidateEmail: c.email,
-                                      referenceId: refId,
-                                      jobTitle,
-                                    })
-                                    if (res.success) {
-                                      toast.success(`Document collection email sent to ${c.email}`)
-                                    } else {
-                                      toast.info(`Document collection notice: ${res.message}`)
+                                    try {
+                                      if (c.email) {
+                                        const refId = (c as any).reference_id || (c as any).temp_id || c.id.slice(0, 8).toUpperCase()
+                                        const jobTitle = c.job_opening?.title || 'Position'
+                                        sendCandidateStatusAlertEmail({
+                                          candidateName: c.name,
+                                          candidateEmail: c.email,
+                                          jobTitle,
+                                          referenceId: refId,
+                                          dateOfBirth: c.date_of_birth || undefined,
+                                          status: v,
+                                        }).catch(() => {})
+                                      }
+                                    } catch (e) {
+                                      console.warn('Status change alert dispatch warning:', e)
                                     }
-                                  } else if (sLower === 'documents verified' || sLower.includes('docs verified')) {
-                                    sendDocsApprovedAlertEmail({
-                                      candidateName: c.name,
-                                      candidateEmail: c.email,
-                                      referenceId: refId,
-                                      jobTitle,
-                                    }).catch(() => {})
-                                  } else if (sLower.includes('offer sent') || sLower.includes('offered')) {
-                                    sendOfferLetterReleasedAlertEmail({
-                                      candidateName: c.name,
-                                      candidateEmail: c.email,
-                                      referenceId: refId,
-                                      jobTitle,
-                                    }).catch(() => {})
-                                  } else {
-                                    sendCandidateStatusAlertEmail({
-                                      candidateName: c.name,
-                                      candidateEmail: c.email,
-                                      jobTitle,
-                                      referenceId: refId,
-                                      dateOfBirth: c.date_of_birth || undefined,
-                                      status: v,
-                                    }).catch(() => {})
-                                  }
-                                }
-                              } catch (e) {
-                                console.warn('Status change alert dispatch warning:', e)
-                              }
-                            }}
-                          >
-                            <SelectTrigger className="h-8 w-36 text-xs font-medium">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {stageOptions.map((s) => (
-                                <SelectItem key={s} value={s}>{s}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          {!isShortlisted && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 px-2 text-xs font-semibold text-emerald-700 border-emerald-300 hover:bg-emerald-50"
-                              onClick={async () => {
-                                updateStatus.mutate({ id: c.id, status: 'Shortlisted' })
-                                toast.success(`Shortlisted ${c.name}!`)
-
-                                if (c.email) {
-                                  sendCandidateStatusAlertEmail({
-                                    candidateName: c.name,
-                                    candidateEmail: c.email,
-                                    jobTitle: c.job_opening?.title || 'Open Position',
-                                    referenceId: (c as any).reference_id || (c as any).temp_id || c.id.slice(0, 8).toUpperCase(),
-                                    dateOfBirth: c.date_of_birth || undefined,
-                                    status: 'Shortlisted',
-                                  }).catch(() => {})
-                                }
-                              }}
-                            >
-                              Shortlist
-                            </Button>
-                          )}
-                          {!['document collection', 'documents verified', 'offer sent', 'hired'].includes((c.status || '').toLowerCase()) && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 px-2 text-xs font-semibold text-indigo-700 border-indigo-300 hover:bg-indigo-50 gap-1"
-                              onClick={async () => {
-                                const existingNotes = (c as any)?.notes || ''
-                                let updatedNotes = existingNotes
-                                if (!updatedNotes.includes('[DIRECT_DOCS: true]')) updatedNotes = `${updatedNotes}\n[DIRECT_DOCS: true]`.trim()
-                                if (!updatedNotes.includes('[DOCS_REQUESTED: true]')) updatedNotes = `${updatedNotes}\n[DOCS_REQUESTED: true]`.trim()
-                                await updateStatus.mutateAsync({
-                                  id: c.id,
-                                  status: 'Document Collection',
-                                  notes: updatedNotes,
-                                })
-                                const mailRes = await sendDocsRequiredAlertEmail({
-                                  candidateName: c.name,
-                                  candidateEmail: c.email,
-                                  jobTitle: c.job_opening?.title || 'Selected Position',
-                                  referenceId: (c as any).reference_id || (c as any).temp_id,
-                                })
-                                if (mailRes.success) {
-                                  toast.success(`Switched ${c.name} to Direct Document Collection! Upload email alert sent.`)
-                                } else {
-                                  toast.warning(`Status updated, but email alert note: ${mailRes.message}`)
-                                }
-                              }}
-                              title="Directly request pre-offer verification documents from candidate"
-                            >
-                              <FileCheck className="h-3 w-3" /> Collect Docs
-                            </Button>
-                          )}
-                        </div>
+                                  }}
+                                >
+                                  <SelectTrigger
+                                    className={`h-8 w-36 text-xs font-semibold ${
+                                      resumeDecision === 'Shortlisted'
+                                        ? 'border-emerald-300 bg-emerald-50/70 text-emerald-800'
+                                        : resumeDecision === 'Rejected'
+                                          ? 'border-rose-300 bg-rose-50/70 text-rose-800'
+                                          : 'text-slate-600'
+                                    }`}
+                                  >
+                                    <SelectValue placeholder="Pass / Reject" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {RESUME_DECISION_OPTIONS.map((opt) => (
+                                      <SelectItem key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                                {resumeDecision === 'Shortlisted' &&
+                                  !['document collection', 'documents verified', 'offer sent', 'hired'].includes(rawStatusLower) && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-8 px-2 text-xs font-semibold text-indigo-700 border-indigo-300 hover:bg-indigo-50 gap-1"
+                                      onClick={async () => {
+                                        const existingNotes = (c as any)?.notes || ''
+                                        let updatedNotes = existingNotes
+                                        if (!updatedNotes.includes('[DIRECT_DOCS: true]')) updatedNotes = `${updatedNotes}\n[DIRECT_DOCS: true]`.trim()
+                                        if (!updatedNotes.includes('[DOCS_REQUESTED: true]')) updatedNotes = `${updatedNotes}\n[DOCS_REQUESTED: true]`.trim()
+                                        await updateStatus.mutateAsync({
+                                          id: c.id,
+                                          status: 'Document Collection',
+                                          notes: updatedNotes,
+                                        })
+                                        const mailRes = await sendDocsRequiredAlertEmail({
+                                          candidateName: c.name,
+                                          candidateEmail: c.email,
+                                          jobTitle: c.job_opening?.title || 'Selected Position',
+                                          referenceId: (c as any).reference_id || (c as any).temp_id,
+                                        })
+                                        if (mailRes.success) {
+                                          toast.success(`Switched ${c.name} to Direct Document Collection! Upload email alert sent.`)
+                                        } else {
+                                          toast.warning(`Status updated, but email alert note: ${mailRes.message}`)
+                                        }
+                                      }}
+                                      title="Directly request pre-offer verification documents from candidate"
+                                    >
+                                      <FileCheck className="h-3 w-3" /> Collect Docs
+                                    </Button>
+                                  )}
+                              </div>
+                              {hasProgressedStage && (
+                                <div className="flex items-center gap-1.5">
+                                  <StatusPill status={c.status ?? 'Shortlisted'} />
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })()}
                       </td>
 
                       {/* Actions */}
@@ -1744,25 +1738,43 @@ function CandidatesTab() {
                   />
                 </div>
 
-                {/* Quick Stage Progression */}
+                {/* Resume Verification & Shortlist Decision */}
                 <div className="space-y-2 border-t pt-4">
-                  <h4 className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Update Candidate Stage</h4>
+                  <h4 className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Resume Verification Status</h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    Verify the candidate&apos;s resume and choose Pass to shortlist them for screenings and interviews in the Interviews section.
+                  </p>
                   <div className="flex flex-wrap gap-2">
-                    {stageOptions.map((s) => (
-                      <Button
-                        key={s}
-                        size="sm"
-                        variant={c.status === s ? 'default' : 'outline'}
-                        className={`h-8 text-xs font-medium ${c.status === s ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : ''}`}
-                        onClick={() => {
-                          updateStatus.mutate({ id: c.id, status: s })
-                          setSelectedCandidate({ ...c, status: s })
-                          toast.success(`Updated stage to ${s}`)
-                        }}
-                      >
-                        {s}
-                      </Button>
-                    ))}
+                    {RESUME_DECISION_OPTIONS.map((opt) => {
+                      const active = normalizeResumeDecisionValue(c.status) === opt.value
+                      return (
+                        <Button
+                          key={opt.value}
+                          size="sm"
+                          variant={active ? 'default' : 'outline'}
+                          className={`h-8 text-xs font-semibold ${
+                            active
+                              ? opt.value === 'Shortlisted'
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-rose-600 hover:bg-rose-700 text-white'
+                              : opt.value === 'Shortlisted'
+                                ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'
+                                : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                          }`}
+                          onClick={() => {
+                            updateStatus.mutate({ id: c.id, status: opt.value })
+                            setSelectedCandidate({ ...c, status: opt.value })
+                            toast.success(
+                              opt.value === 'Shortlisted'
+                                ? `${c.name} marked Pass (Shortlisted)`
+                                : `${c.name} marked Reject`
+                            )
+                          }}
+                        >
+                          {opt.value === 'Shortlisted' ? 'Pass (Shortlist)' : 'Reject'}
+                        </Button>
+                      )
+                    })}
                   </div>
                 </div>
 
@@ -2036,14 +2048,16 @@ function InterviewsTab() {
   const [statusFilter, setStatusFilter] = useState('all')
 
   const candidateOptions = useMemo(() => {
-    return candidates.map((c) => ({
-      id: c.id,
-      first_name: c.name,
-      last_name: '',
-      email: c.email,
-      employee_code: (c as any).reference_id || (c as any).temp_id || null,
-      designation: c.job_opening ? { name: c.job_opening.title } : null,
-    }))
+    return candidates
+      .filter((c) => isCandidateEligibleForInterview(c.status))
+      .map((c) => ({
+        id: c.id,
+        first_name: c.name,
+        last_name: '',
+        email: c.email,
+        employee_code: (c as any).reference_id || (c as any).temp_id || null,
+        designation: c.job_opening ? { name: c.job_opening.title } : null,
+      }))
   }, [candidates])
 
   const filteredInterviews = useMemo(() => {
@@ -2163,6 +2177,11 @@ function InterviewsTab() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!candidateId || !scheduledAt) return
+    const targetCandidate = candidates.find((c) => c.id === candidateId)
+    if (!targetCandidate || !isCandidateEligibleForInterview(targetCandidate.status)) {
+      toast.error('Please verify the candidate resume and set status to Pass (Shortlisted) in the Candidates section first.')
+      return
+    }
     const isFaceToFace = mode === 'face_to_face'
     const effectiveRound = isFaceToFace ? 'Face-to-Face Interview' : round || undefined
     const isScreeningSchedule = !isFaceToFace && (effectiveRound || '').toLowerCase().includes('screen')
@@ -2676,15 +2695,30 @@ function InterviewsTab() {
           </DialogHeader>
           <form onSubmit={submit} className="space-y-4">
             <div className="space-y-2">
-              <Label>Candidate *</Label>
+              <Label>Candidate * (Shortlisted / Pass Only)</Label>
               <SearchableEmployeeSelect
                 employees={candidateOptions as any}
                 value={candidateId}
-                onValueChange={setCandidateId}
-                placeholder="Search or select candidate..."
+                onValueChange={(val) => {
+                  setCandidateId(val)
+                  const matchedCand = candidates.find((c) => c.id === val)
+                  if (matchedCand?.job_opening_id) {
+                    setJobId(matchedCand.job_opening_id)
+                  }
+                }}
+                placeholder={candidateOptions.length === 0 ? 'No shortlisted candidates available' : 'Search or select shortlisted candidate...'}
                 className="w-full text-xs"
                 renderLabel={(cand) => `${cand.first_name}${cand.designation?.name ? ` (${cand.designation.name})` : ''}`}
               />
+              {candidateOptions.length === 0 ? (
+                <p className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                  No shortlisted candidates available yet. Verify candidate resumes and select <strong>Pass</strong> in the Candidates tab first.
+                </p>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  Only candidates marked <strong>Pass</strong> after resume verification in the Candidates section are listed here.
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -3010,14 +3044,16 @@ function OffersTab() {
   const [statusFilter, setStatusFilter] = useState('all')
 
   const candidateOptions = useMemo(() => {
-    return candidates.map((c) => ({
-      id: c.id,
-      first_name: c.name,
-      last_name: '',
-      email: c.email,
-      employee_code: (c as any).reference_id || (c as any).temp_id || null,
-      designation: c.job_opening ? { name: c.job_opening.title } : null,
-    }))
+    return candidates
+      .filter((c) => isCandidateEligibleForInterview(c.status))
+      .map((c) => ({
+        id: c.id,
+        first_name: c.name,
+        last_name: '',
+        email: c.email,
+        employee_code: (c as any).reference_id || (c as any).temp_id || null,
+        designation: c.job_opening ? { name: c.job_opening.title } : null,
+      }))
   }, [candidates])
 
   const filteredOffers = useMemo(() => {

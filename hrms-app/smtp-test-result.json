@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-03T05:29:52.610Z",
+  "testedAt": "2026-12-03T05:46:38.691Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+189ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Thu, 03 Dec 2026 10:59:55 +0530 ",
+    "[+224ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Thu, 03 Dec 2026 11:16:41 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,22 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 189,
-  "totalTimeMs": 378,
+  "connectionTimeMs": 224,
+  "totalTimeMs": 432,
   "recentAuditLogs": [
+    {
+      "id": "cd4072d8-8473-4731-b21d-b546ee4b485d",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "saikrishnanemalidinne18@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-LF0W9W",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-03T05:38:28.483Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+      },
+      "created_at": "2026-12-03T05:38:29.48782+00:00"
+    },
     {
       "id": "b2f5d433-437a-446e-bfcf-241016855751",
       "action": "EMAIL_SENT",
@@ -166,21 +179,6 @@
         "automated": true,
         "messageId": "<1796203759882.zly95x6@oklut.com>",
         "delivered_at": "2026-12-02T09:29:20.862Z"
-      },
-      "created_at": "2026-12-02T09:28:51.754968+00:00"
-    },
-    {
-      "id": "059eeab7-23b7-4385-b54d-43770f8a5978",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "a.baswaraj@oklut.com",
-        "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>New Job Opening: SAP Ariba SLP Techno-Functional Consultant — JOB-SAP-CD08</title>\n</head>\n<body style=\"margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background-color:#0f172a;color:#1e293b;\">\n  <table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:680px;margin:24px auto;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 10px 25px -5px rgba(0,0,0,0.1);\">\n    \n    <!-- Top Announcement Ribbon -->\n    <tr>\n      <td style=\"background:linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4338ca 100%);padding:40px 32px;text-align:center;color:#ffffff;\">\n        <span style=\"display:inline-block;padding:6px 14px;background-color:rgba(255,255,255,0.15);border:1px solid rgba(255,255,255,0.25);border-radius:9999px;font-size:12px;font-weight:600;letter-spacing:0.5px;text-transform:uppercase;color:#e0e7ff;margin-bottom:12px;\">\n          🚀 Internal Talent &amp; Referral Announcement\n        </span>\n        <h1 style=\"margin:12px 0 6px 0;font-size:26px;font-weight:800;letter-spacing:-0.5px;color:#ffffff;line-height:1.2;\">\n          SAP Ariba SLP Techno-Functional Consultant\n        </h1>\n        <p style=\"margin:0;font-size:14px;color:#c7d2fe;\">\n          Corporate &bull; Remote &bull; 1 Open Position\n        </p>\n      </td>\n    </tr>\n\n    <!-- Body Container -->\n    <tr>\n      <td style=\"padding:36px 32px;\">\n        <p style=\"margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#334155;\">\n          Dear <strong>Baswaraj Ajith Kumar</strong>,\n        </p>\n        <p style=\"margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#475569;\">\n          A new job opening has officially been uploaded and published on the OKLUT Careers &amp; Recruitment Portal! As part of our active Employee Referral Program, we encourage all team members to refer outstanding professionals from their network or explore internal career advancement.\n        </p>\n\n        <!-- Codes & Key Metrics Box -->\n        <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background-color:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;margin:0 0 28px 0;overflow:hidden;\">\n          <tr>\n            <td style=\"padding:20px;border-bottom:1px solid #e2e8f0;background-color:#eef2ff;\">\n              <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\">\n                <tr>\n                  <td width=\"50%\" style=\"vertical-align:top;padding-right:12px;\">\n                    <div style=\"font-size:11px;font-weight:700;color:#6366f1;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;\">Official Job Code</div>\n                    <div style=\"font-size:18px;font-weight:800;font-family:monospace;color:#1e1b4b;letter-spacing:1px;background-color:#ffffff;padding:8px 12px;border-radius:8px;border:1px solid #c7d2fe;display:inline-block;\">\n                      JOB-SAP-CD08\n                    </div>\n                  </td>\n                  <td width=\"50%\" style=\"vertical-align:top;padding-left:12px;\">\n                    <div style=\"font-size:11px;font-weight:700;color:#059669;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;\">Employee Referral Code</div>\n                    <div style=\"font-size:18px;font-weight:800;font-family:monospace;color:#064e3b;letter-spacing:1px;background-color:#ecfdf5;padding:8px 12px;border-radius:8px;border:1px solid #a7f3d0;display:inline-block;\">\n                      REF-SAPCD08\n                    </div>\n                  </td>\n                </tr>\n              </table>\n            </td>\n          </tr>\n          <tr>\n            <td style=\"padding:18px 20px;\">\n              <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"font-size:13px;line-height:1.8;color:#475569;\">\n                <tr>\n                  <td width=\"35%\" style=\"color:#64748b;font-weight:600;\">Department:</td>\n                  <td width=\"65%\" style=\"color:#0f172a;font-weight:700;\">Corporate</td>\n                </tr>\n                <tr>\n                  <td style=\"color:#64748b;font-weight:600;\">Work Location:</td>\n                  <td style=\"color:#0f172a;font-weight:700;\">Remote</td>\n                </tr>\n                <tr>\n                  <td style=\"color:#64748b;font-weight:600;\">Employment Type:</td>\n                  <td style=\"color:#0f172a;font-weight:700;\">Full-time</td>\n                </tr>\n                <tr>\n                  <td style=\"color:#64748b;font-weight:600;\">Available Vacancies:</td>\n                  <td style=\"color:#0f172a;font-weight:700;\">1 Position(s)</td>\n                </tr>\n                \n              </table>\n            </td>\n          </tr>\n        </table>\n\n        <!-- Description Section -->\n        \n        <div style=\"margin-bottom:24px;\">\n          <h3 style=\"margin:0 0 8px 0;font-size:14px;font-weight:700;color:#0f172a;text-transform:uppercase;letter-spacing:0.5px;\">\n            Role Overview &amp; Responsibilities\n          </h3>\n          <div style=\"font-size:14px;line-height:1.6;color:#475569;background-color:#f8fafc;padding:16px;border-radius:8px;border-left:3px solid #6366f1;white-space:pre-line;\">\n            Looking for an experienced SAP Ariba SLP Techno-Functional Consultant with 8+ years of experience in SAP Ariba and Procurement.\n\nResponsible for SLP implementation, supplier onboarding, qualification, workflow configuration, and integration with SAP S/4HANA and SAP ECC using CIG. Must have experience in Ariba APIs, supplier validation, procurement process improvements, UAT, and go-live activities.\n\nWorking Hours: 12 PM – 8 PM US EST\n          </div>\n        </div>\n        \n\n        <!-- Requirements Section -->\n        \n        <div style=\"margin-bottom:28px;\">\n          <h3 style=\"margin:0 0 8px 0;font-size:14px;font-weight:700;color:#0f172a;text-transform:uppercase;letter-spacing:0.5px;\">\n            Key Qualifications &amp; Skills\n          </h3>\n          <div style=\"font-size:14px;line-height:1.6;color:#475569;background-color:#f8fafc;padding:16px;border-radius:8px;border-left:3px solid #10b981;white-space:pre-line;\">\n            - 8+ years of experience in SAP Ariba and Procurement Domain.\n- Hands-on experience in SAP Ariba SLP, Sourcing, and Contract Management.\n- Strong knowledge of supplier onboarding, registration, qualification, and approval workflows.\n- Experience with SAP ECC, S/4HANA, CIG, SAP BTP, and Ariba APIs.\n- Knowledge of SAP MM, vendor master, contracts, and procurement processes.\n- Experience in supplier integration troubleshooting, custom reports, and sourcing events.\n- Strong client communication and stakeholder management skills.\n-Certifications: SAP Ariba SLP, Sourcing, and Contract Management.\n          </div>\n        </div>\n        \n\n        <!-- Referral Bonus Card -->\n        <div style=\"background:linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);border:1px solid #86efac;border-radius:12px;padding:20px;margin-bottom:32px;\">\n          <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\">\n            <tr>\n              <td width=\"36\" style=\"vertical-align:top;font-size:24px;\">🎁</td>\n              <td style=\"vertical-align:top;padding-left:12px;\">\n                <h4 style=\"margin:0 0 4px 0;font-size:15px;font-weight:700;color:#14532d;\">\n                  How to Refer &amp; Earn Your Employee Bonus\n                </h4>\n                <p style=\"margin:0 0 10px 0;font-size:13px;line-height:1.5;color:#166534;\">\n                  Every successful hire through employee referral is eligible for attractive referral rewards disbursed with your monthly payroll.\n                </p>\n                <ol style=\"margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:#15803d;\">\n                  <li>Share the <strong>Job Code (JOB-SAP-CD08)</strong> and <strong>Referral Code (REF-SAPCD08)</strong> with your candidate.</li>\n                  <li>Ask them to enter your referral code when applying on the Careers Portal.</li>\n                  <li>Our Talent Acquisition team will prioritize their screening and keep you posted!</li>\n                </ol>\n              </td>\n            </tr>\n          </table>\n        </div>\n\n        <!-- Action CTA -->\n        <table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin-bottom:24px;\">\n          <tr>\n            <td align=\"center\">\n              <a href=\"http://localhost:5174/careers\" target=\"_blank\" style=\"display:inline-block;padding:14px 28px;background-color:#4f46e5;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;border-radius:8px;box-shadow:0 4px 6px -1px rgba(79,70,229,0.3);margin-right:12px;\">\n                View Careers Portal &rarr;\n              </a>\n              <a href=\"http://localhost:5174/recruitment\" target=\"_blank\" style=\"display:inline-block;padding:14px 24px;background-color:#f1f5f9;color:#334155;font-size:14px;font-weight:700;text-decoration:none;border-radius:8px;border:1px solid #cbd5e1;\">\n                Internal HR Portal\n              </a>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n\n    <!-- Footer -->\n    <tr>\n      <td style=\"background-color:#f8fafc;padding:24px 32px;border-top:1px solid #e2e8f0;text-align:center;\">\n        <p style=\"margin:0;font-size:12px;color:#64748b;line-height:1.5;\">\n          This official announcement was automatically dispatched to all registered employees at their office email addresses by <strong>OKLUT Human Resources &amp; Talent Acquisition</strong>.\n        </p>\n        <p style=\"margin:6px 0 0 0;font-size:11px;color:#94a3b8;\">\n          &copy; 2026 OKLUT Inc. Confidential &bull; For internal company use only.\n        </p>\n      </td>\n    </tr>\n\n  </table>\n</body>\n</html>",
-        "jobId": "aabdaf72-4663-488c-9824-01fee068cd08",
-        "refId": "REF-SAPCD08",
-        "subject": "🚀 New Job Opening: SAP Ariba SLP Techno-Functional Consultant | Job Code: JOB-SAP-CD08 | Referral Code: REF-SAPCD08",
-        "automated": true,
-        "messageId": "<1796203758006.vntjoea@oklut.com>",
-        "delivered_at": "2026-12-02T09:29:19.205Z"
       },
       "created_at": "2026-12-02T09:28:51.754968+00:00"
     }

@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { mergeScreeningConfigIntoNotes, SCREENING_MAX_DURATION_MINS } from '@/lib/api/screeningExam'
 import type { PerformanceGoal, PerformanceReview, JobOpening, Candidate, Interview, Offer, AuditLog, MeetingHallBooking } from '@/lib/database.types'
 import {
   sendCandidateApplicationEmail,
@@ -560,7 +561,7 @@ export async function fetchInterviews(): Promise<Interview[]> {
   try {
     const { data, error } = await supabase
       .from('interviews')
-      .select('*, candidate:candidates(name, email, phone), job_opening:job_openings(title), interviewer:employees(first_name, last_name)')
+      .select('*, candidate:candidates(id, name, email, phone, notes, exam_started_at, exam_completed_at, temp_id, reference_id), job_opening:job_openings(title), interviewer:employees(first_name, last_name)')
       .order('scheduled_at', { ascending: false })
     if (!error && data !== null) {
       return data.map(parseInterviewRecord)
@@ -580,8 +581,10 @@ export async function createInterview(input: {
   mode?: string
   meeting_link?: string
   exam_link?: string
+  screening_duration_mins?: number
 }) {
-  const { data, error } = await supabase.from('interviews').insert(input).select().single()
+  const { screening_duration_mins, ...dbInsertInput } = input
+  const { data, error } = await supabase.from('interviews').insert(dbInsertInput).select().single()
   if (error) throw error
 
   // Sync candidate record so Candidate Portal displays the scheduled interview & meeting link immediately
@@ -607,6 +610,12 @@ export async function createInterview(input: {
     } else if (isScreening) {
       updatePayload.status = 'Screening'
       updatePayload.stage = 'Screening'
+      const existingNotes = (await supabase.from('candidates').select('notes').eq('id', input.candidate_id).maybeSingle())?.data?.notes || ''
+      const clampedMins = Math.min(SCREENING_MAX_DURATION_MINS, Math.max(1, Math.round(Number(screening_duration_mins) || SCREENING_MAX_DURATION_MINS)))
+      updatePayload.notes = mergeScreeningConfigIntoNotes(existingNotes, {
+        durationMins: clampedMins,
+        scheduledAt: input.scheduled_at,
+      })
     } else if (isHrRound) {
       updatePayload.status = 'HR Round'
       updatePayload.stage = 'HR Round'
@@ -660,6 +669,7 @@ export async function updateInterviewStatus(
     status,
     feedback: combinedFeedback || null,
     rating: rating ?? null,
+    metrics: metrics ?? null,
   }
 
   const { data, error } = await supabase

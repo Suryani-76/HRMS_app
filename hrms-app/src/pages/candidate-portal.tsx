@@ -81,6 +81,18 @@ import {
   sendInterviewScheduledAlertEmail,
   sendInterviewRescheduledAlertEmail,
 } from '@/lib/api/email'
+import {
+  SCREENING_MAX_DURATION_MINS,
+  SCREENING_MAX_WORDS_PER_ANSWER,
+  SCREENING_WRITTEN_QUESTIONS,
+  clampToWordLimit,
+  countScreeningWords,
+  formatExamDurationSpan,
+  mergeScreeningSubmissionIntoNotes,
+  parseScreeningConfigFromNotes,
+  resolveScreeningSubmission,
+  type ScreeningSubmissionPayload,
+} from '@/lib/api/screeningExam'
 import type { Candidate, JobOpening, Interview, InterviewSlot, Offer } from '@/lib/database.types'
 import {
   DEFAULT_SCENARIO,
@@ -907,7 +919,15 @@ export default function CandidatePortalPage() {
 
   const isFresher = !isDirectDocsManual && !isFaceToFace && (categoryLower === 'fresher' || (jobReqLower.includes('fresher') && !categoryLower.includes('experienced') && !jobReqLower.includes('experienced')))
   const isExperienced = !isDirectDocsManual && !isFaceToFace && (!isFresher || categoryLower === 'experienced' || jobReqLower.includes('experienced'))
-  const totalRounds = isDirectDocsManual ? 1 : isFaceToFace ? 1 : isExperienced ? 2 : 3
+  const hasScheduledScreening =
+    interviews.some((i) => {
+      const r = (i.round || '').toLowerCase()
+      return r.includes('screen') || r.includes('exam') || r.includes('round 1')
+    }) ||
+    candStatusNorm === 'screening' ||
+    ((candidate as any)?.stage || '').toLowerCase() === 'screening' ||
+    candNotesStr.includes('[SCREENING_CONFIG_B64:')
+  const requiresScreeningRound = !isExperienced || hasScheduledScreening
 
   const [docSubmission, setDocSubmission] = useState<CandidateDocSubmission>(() => {
     return getCandidateVerificationDocs(candidate?.id || '', candidate?.email, isExperienced, (candidate as any)?.notes)
@@ -1155,9 +1175,9 @@ export default function CandidatePortalPage() {
     (faceToFaceInterview && ['passed', 'completed', 'cleared'].includes((faceToFaceInterview.status || '').toLowerCase()) && !!faceToFaceInterview.feedback) ||
     (faceToFaceInterview && (faceToFaceInterview.status || '').toLowerCase() === 'passed')
 
-  const virtualAllCleared = isExperienced
-    ? roundCleared2 && roundCleared3
-    : isExamPassed && roundCleared2 && roundCleared3
+  const virtualAllCleared = requiresScreeningRound
+    ? isExamPassed && roundCleared2 && roundCleared3
+    : roundCleared2 && roundCleared3
 
   // Shortlist badge — every required round cleared.
   const clearedAllEffective = isDirectDocsManual
@@ -1264,6 +1284,13 @@ export default function CandidatePortalPage() {
       ]
     }
     if (isExperienced) {
+      if (hasScheduledScreening) {
+        return [
+          { key: 'exam' as RoundKey, label: 'Screening / Online Exam', sublabel: 'Stage 1 · Round 1', icon: ClipboardList },
+          { key: 'technical' as RoundKey, label: 'Technical Interview', sublabel: 'Stage 2 · Round 2', icon: UserSearch },
+          { key: 'hr' as RoundKey, label: 'HR Interview', sublabel: 'Stage 3 · Round 3', icon: HeartHandshake },
+        ]
+      }
       return [
         { key: 'technical' as RoundKey, label: 'Technical Interview', sublabel: 'Stage 1 · Round 1', icon: UserSearch },
         { key: 'hr' as RoundKey, label: 'HR Interview', sublabel: 'Stage 2 · Round 2', icon: HeartHandshake },
@@ -1274,7 +1301,9 @@ export default function CandidatePortalPage() {
       { key: 'technical' as RoundKey, label: 'Technical Interview', sublabel: 'Stage 2 · Round 2', icon: UserSearch },
       { key: 'hr' as RoundKey, label: 'HR Interview', sublabel: 'Stage 3 · Round 3', icon: HeartHandshake },
     ]
-  }, [isDirectDocsManual, isFaceToFace, isExperienced])
+  }, [isDirectDocsManual, isFaceToFace, isExperienced, hasScheduledScreening])
+
+  const totalRounds = rounds.length || 1
 
   const examWindow = useMemo(() => {
     const startRaw = job?.exam_start_date ?? job?.exam_window_start ?? job?.exam_start_time
@@ -2412,12 +2441,12 @@ export default function CandidatePortalPage() {
               <CardTitle>Interview Schedule</CardTitle>
             </CardHeader>
             <CardContent>
-              {interviews.filter((i) => !isExperienced || !((i.round || '').toLowerCase().includes('screen') || (i.round || '').toLowerCase().includes('exam'))).length === 0 ? (
+              {interviews.filter((i) => requiresScreeningRound || !((i.round || '').toLowerCase().includes('screen') || (i.round || '').toLowerCase().includes('exam'))).length === 0 ? (
                 <div className="text-sm text-muted-foreground">No interviews scheduled yet.</div>
               ) : (
                 <div className="space-y-4">
                   {interviews
-                    .filter((i) => !isExperienced || !((i.round || '').toLowerCase().includes('screen') || (i.round || '').toLowerCase().includes('exam')))
+                    .filter((i) => requiresScreeningRound || !((i.round || '').toLowerCase().includes('screen') || (i.round || '').toLowerCase().includes('exam')))
                     .map(i => (
                     <div key={i.id} className="p-3.5 border rounded-xl bg-card shadow-sm">
                       <div className="flex justify-between font-medium items-center">
@@ -2585,20 +2614,26 @@ export default function CandidatePortalPage() {
                         passPercentage={passPercentage}
                         showFeedback={showExamFeedback}
                         onToggleFeedback={() => setShowExamFeedback((v) => !v)}
-                        onExamComplete={async () => {
+                        onExamComplete={async (submissionPayload) => {
                           if (!candidate) return
+                          let savedCandNotes: string | null = null
                           try {
-                            await startExam({ candidateId: candidate.id })
-                            await submitExam({ candidateId: candidate.id, jobOpeningId: job?.id ?? null })
+                            await startExam({ candidateId: candidate.id, startedAt: submissionPayload.startedAt })
+                            const submitRes = await submitExam({
+                              candidateId: candidate.id,
+                              jobOpeningId: job?.id ?? null,
+                              submission: submissionPayload,
+                            })
+                            savedCandNotes = (submitRes?.candidate as any)?.notes ?? null
                           } catch (e) {
                             console.warn('DB error, using mock fallback...', e)
                           }
-                          const completedAt = new Date().toISOString()
+                          const completedAt = submissionPayload.completedAt || new Date().toISOString()
                           setPortal((prev) => {
                             const updatedInterviews = (prev.interviews || []).map((iv) => {
                               const r = (iv.round || '').toLowerCase()
                               if (r.includes('screen') || r.includes('exam') || r.includes('round 1')) {
-                                return { ...iv, status: 'completed' as const }
+                                return { ...iv, status: 'completed' as const, attended_at: submissionPayload.startedAt }
                               }
                               return iv
                             })
@@ -2612,13 +2647,13 @@ export default function CandidatePortalPage() {
                                 candidate_id: prev.candidate.id,
                                 job_opening_id: prev.job?.id ?? null,
                                 round: 'Screening / Online Exam',
-                                scheduled_at: completedAt,
+                                scheduled_at: submissionPayload.startedAt || completedAt,
                                 mode: 'online',
                                 meeting_link: null,
                                 status: 'completed',
                                 interviewer: null,
                                 candidate_confirmed: true,
-                                attended_at: completedAt,
+                                attended_at: submissionPayload.startedAt || completedAt,
                                 created_at: completedAt,
                                 updated_at: completedAt,
                                 reschedule_requested: null,
@@ -2632,20 +2667,24 @@ export default function CandidatePortalPage() {
                                 slot_key: null,
                               })
                             }
+                            const nextNotes =
+                              savedCandNotes ??
+                              mergeScreeningSubmissionIntoNotes((prev.candidate as any)?.notes, submissionPayload)
                             return {
                               ...prev,
                               interviews: updatedInterviews,
                               candidate: {
                                 ...prev.candidate,
-                                exam_started_at: prev.candidate.exam_started_at ?? completedAt,
+                                exam_started_at: submissionPayload.startedAt || prev.candidate.exam_started_at || completedAt,
                                 exam_completed_at: completedAt,
-                              },
+                                notes: nextNotes,
+                              } as MockCandidate,
                             }
                           })
                         }}
                         onExamStarted={(startedAt) => {
                           if (!candidate) return
-                          startExam({ candidateId: candidate.id }).catch((e) => {
+                          startExam({ candidateId: candidate.id, startedAt }).catch((e) => {
                             console.warn('DB error, using mock fallback...', e)
                           })
                           setPortal((prev) => ({
@@ -3599,6 +3638,7 @@ interface SavedExamState {
   startedAtMs: number
   durationMins: number
   selectedAnswers: Record<number, number>
+  writtenResponses?: Record<string, string>
   seed: string
 }
 
@@ -3653,7 +3693,7 @@ function ExamRound({
   candidate: MockCandidate
   job: MockJobOpening | null
   interviews?: MockInterview[]
-  onExamComplete: () => Promise<void> | void
+  onExamComplete: (submission: ScreeningSubmissionPayload) => Promise<void> | void
   onExamStarted: (startedAt: string) => void
   calculatedExamPercentage: number | null
   passPercentage?: number | null
@@ -3662,16 +3702,23 @@ function ExamRound({
 }) {
   const examDetails = job?.exam_details ?? null
   const totalQuestions = Math.max(1, Number(examDetails?.total_questions ?? job?.total_questions ?? 30) || 30)
-  const durationMins = Math.max(1, Number(examDetails?.duration_mins ?? job?.exam_duration_mins ?? 30) || 30)
-  const totalMarks = examDetails?.total_marks ?? 100
+  const screeningConfig = parseScreeningConfigFromNotes((candidate as any)?.notes)
+  const rawDurationMins =
+    Number(
+      screeningConfig?.durationMins ??
+        examDetails?.duration_mins ??
+        job?.exam_duration_mins ??
+        SCREENING_MAX_DURATION_MINS
+    ) || SCREENING_MAX_DURATION_MINS
+  const durationMins = Math.min(SCREENING_MAX_DURATION_MINS, Math.max(1, rawDurationMins))
   const passingScore = passPercentage != null ? Number(passPercentage) : examDetails?.pass_percentage ?? 60
   const guidelines =
     examDetails?.guidelines && examDetails.guidelines.length > 0
       ? examDetails.guidelines
       : [
-          'Complete all questions within the allotted duration.',
-          'Switching tabs or using prohibited extensions will flag proctoring violations.',
-          'Your responses are saved securely upon submission.',
+          `Complete both the objective questions and the 5 written scenario questions within ${durationMins} minutes (max 40 minutes).`,
+          'Each written scenario answer is capped at a maximum of 100 words.',
+          'If you finish early, click Submit Assessment anytime to record your responses and exit the exam.',
         ]
 
   // Find if HR scheduled a screening interview with an exam link / test link
@@ -3695,6 +3742,14 @@ function ExamRound({
     candidate.exam_completed_at != null && candidate.exam_score == null
   const examStorageKey = `${EXAM_STORAGE_PREFIX}${candidate.id}_${job?.id ?? 'default'}`
 
+  const submittedScreening = resolveScreeningSubmission({
+    candidateId: candidate.id,
+    candidateEmail: candidate.email,
+    candidateNotes: (candidate as any)?.notes ?? null,
+    examStartedAt: candidate.exam_started_at,
+    examCompletedAt: candidate.exam_completed_at,
+  })
+
   const [examOpen, setExamOpen] = useState(false)
   const [examStarted, setExamStarted] = useState(false)
   const [startedAtMs, setStartedAtMs] = useState<number | null>(null)
@@ -3702,37 +3757,95 @@ function ExamRound({
   const [timeLeft, setTimeLeft] = useState(() => durationMins * 60)
   const [submitting, setSubmitting] = useState(false)
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, number>>({})
+  const [writtenResponses, setWrittenResponses] = useState<Record<string, string>>({})
+  const [wordLimitHit, setWordLimitHit] = useState<Record<string, boolean>>({})
+
   const submittingRef = useRef(false)
+  const selectedAnswersRef = useRef(selectedAnswers)
+  const writtenResponsesRef = useRef(writtenResponses)
+  const startedAtMsRef = useRef(startedAtMs)
+
+  selectedAnswersRef.current = selectedAnswers
+  writtenResponsesRef.current = writtenResponses
+  startedAtMsRef.current = startedAtMs
 
   const examQuestions = useMemo(
     () => buildPersonalizedExamQuestions(attemptSeed, totalQuestions),
     [attemptSeed, totalQuestions]
   )
 
+  const handleWrittenChange = (questionId: string, nextValue: string) => {
+    const clamped = clampToWordLimit(nextValue, SCREENING_MAX_WORDS_PER_ANSWER)
+    setWrittenResponses((prev) => ({ ...prev, [questionId]: clamped.text }))
+    setWordLimitHit((prev) => ({
+      ...prev,
+      [questionId]: clamped.wasTruncated || clamped.wordCount >= SCREENING_MAX_WORDS_PER_ANSWER,
+    }))
+    if (clamped.wasTruncated) {
+      toast.warning(`Maximum ${SCREENING_MAX_WORDS_PER_ANSWER} words allowed per answer.`)
+    }
+  }
+
   const handleFinalSubmit = async () => {
     if (submittingRef.current) return
     submittingRef.current = true
     setSubmitting(true)
+
+    const completedMs = Date.now()
+    const effectiveStartMs =
+      startedAtMsRef.current ??
+      (examStartedAt && !Number.isNaN(new Date(examStartedAt).getTime())
+        ? new Date(examStartedAt).getTime()
+        : completedMs)
+    const timeSpanSeconds = Math.max(1, Math.round((completedMs - effectiveStartMs) / 1000))
+    const latestAnswers = selectedAnswersRef.current || {}
+    const latestWritten = writtenResponsesRef.current || {}
+    const mcqAnswered = Object.keys(latestAnswers).length
+    const mcqCorrect = examQuestions.reduce((acc, q) => acc + (latestAnswers[q.id] === q.correct ? 1 : 0), 0)
+
+    const writtenItems = SCREENING_WRITTEN_QUESTIONS.map((wq) => {
+      const clamped = clampToWordLimit(latestWritten[wq.id] || '', wq.maxWords)
+      return {
+        id: wq.id,
+        question: wq.question,
+        answer: clamped.text.trim(),
+        wordCount: clamped.wordCount,
+      }
+    })
+
+    const submissionPayload: ScreeningSubmissionPayload = {
+      version: 1,
+      startedAt: new Date(effectiveStartMs).toISOString(),
+      completedAt: new Date(completedMs).toISOString(),
+      durationLimitMins: durationMins,
+      timeSpanSeconds,
+      timeSpanFormatted: formatExamDurationSpan(timeSpanSeconds),
+      mcqAnswered,
+      mcqTotal: examQuestions.length,
+      mcqCorrect,
+      writtenResponses: writtenItems,
+    }
+
     clearSavedExamState(examStorageKey)
     try {
-      await Promise.resolve(onExamComplete())
+      await Promise.resolve(onExamComplete(submissionPayload))
       setExamOpen(false)
       setExamStarted(false)
       setStartedAtMs(null)
-      toast.success('Assessment submitted successfully! Evaluation recorded in HRMS.')
+      toast.success(`Assessment submitted (${submissionPayload.timeSpanFormatted})! Recorded in HRMS.`)
     } catch (err) {
       console.warn('Assessment submission warning:', err)
       setExamOpen(false)
       setExamStarted(false)
       setStartedAtMs(null)
-      toast.success('Assessment submitted successfully! Evaluation recorded in HRMS.')
+      toast.success(`Assessment submitted (${submissionPayload.timeSpanFormatted})! Recorded in HRMS.`)
     } finally {
       setSubmitting(false)
       submittingRef.current = false
     }
   }
 
-  // Restore ongoing exam timer, shuffled seed, and answers across page refreshes
+  // Restore ongoing exam timer, shuffled seed, MCQ answers, and written answers across page refreshes
   useEffect(() => {
     if (roundOver || candidate.exam_completed_at != null) {
       clearSavedExamState(examStorageKey)
@@ -3743,10 +3856,19 @@ function ExamRound({
     }
     const saved = readSavedExamState(examStorageKey)
     if (saved) {
-      const effectiveMins = saved.durationMins > 0 ? saved.durationMins : durationMins
+      const effectiveMins = Math.min(
+        SCREENING_MAX_DURATION_MINS,
+        saved.durationMins > 0 ? saved.durationMins : durationMins
+      )
       const remaining = Math.max(0, Math.ceil((saved.startedAtMs + effectiveMins * 60 * 1000 - Date.now()) / 1000))
+      const restoredAnswers = saved.selectedAnswers || {}
+      const restoredWritten = saved.writtenResponses || {}
       setAttemptSeed(saved.seed || `${candidate.id}:${job?.id ?? 'default'}:${saved.startedAtMs}`)
-      setSelectedAnswers(saved.selectedAnswers || {})
+      setSelectedAnswers(restoredAnswers)
+      setWrittenResponses(restoredWritten)
+      selectedAnswersRef.current = restoredAnswers
+      writtenResponsesRef.current = restoredWritten
+      startedAtMsRef.current = saved.startedAtMs
       setStartedAtMs(saved.startedAtMs)
       setTimeLeft(remaining)
       setExamStarted(true)
@@ -3754,16 +3876,27 @@ function ExamRound({
     }
   }, [examStorageKey, roundOver, candidate.exam_completed_at, candidate.id, job?.id, durationMins])
 
-  // Persist answer selections immediately for active exam session
+  // Persist MCQ & written answers immediately for active exam session
   useEffect(() => {
     if (!examStarted || !startedAtMs || roundOver || examAwaitingEvaluation) return
     writeSavedExamState(examStorageKey, {
       startedAtMs,
       durationMins,
       selectedAnswers,
+      writtenResponses,
       seed: attemptSeed,
     })
-  }, [examStarted, startedAtMs, selectedAnswers, examStorageKey, durationMins, attemptSeed, roundOver, examAwaitingEvaluation])
+  }, [
+    examStarted,
+    startedAtMs,
+    selectedAnswers,
+    writtenResponses,
+    examStorageKey,
+    durationMins,
+    attemptSeed,
+    roundOver,
+    examAwaitingEvaluation,
+  ])
 
   // Wall-clock accurate countdown timer synced to startedAtMs
   useEffect(() => {
@@ -3794,6 +3927,11 @@ function ExamRound({
     submittingRef.current = false
     setAttemptSeed(seed)
     setSelectedAnswers({})
+    setWrittenResponses({})
+    setWordLimitHit({})
+    selectedAnswersRef.current = {}
+    writtenResponsesRef.current = {}
+    startedAtMsRef.current = nowMs
     setStartedAtMs(nowMs)
     setTimeLeft(durationMins * 60)
     setExamStarted(true)
@@ -3802,6 +3940,7 @@ function ExamRound({
       startedAtMs: nowMs,
       durationMins,
       selectedAnswers: {},
+      writtenResponses: {},
       seed,
     })
     onExamStarted(new Date(nowMs).toISOString())
@@ -3885,7 +4024,7 @@ function ExamRound({
             </div>
             <div>
               <div className="text-xs text-muted-foreground">Total Duration</div>
-              <div className="font-semibold">{durationMins} Minutes</div>
+              <div className="font-semibold">{durationMins} Minutes (Max 40)</div>
             </div>
           </div>
           <div className="rounded-lg border p-3 flex items-center gap-3">
@@ -3893,8 +4032,8 @@ function ExamRound({
               <FileText className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-xs text-muted-foreground">Total Questions</div>
-              <div className="font-semibold">{totalQuestions} Questions ({totalMarks} Marks)</div>
+              <div className="text-xs text-muted-foreground">Assessment Sections</div>
+              <div className="font-semibold">{totalQuestions} MCQs + {SCREENING_WRITTEN_QUESTIONS.length} Written Qs</div>
             </div>
           </div>
           <div className="rounded-lg border p-3 flex items-center gap-3">
@@ -3973,6 +4112,11 @@ function ExamRound({
             <h4 className="font-semibold text-sm leading-tight">Exam Submitted — Awaiting Evaluation</h4>
             <p className="text-xs mt-1 leading-normal opacity-90">
               Your assessment has been received. Results will be published here once the evaluation is complete.
+              {submittedScreening?.timeSpanFormatted ? (
+                <span className="ml-1.5 font-semibold text-indigo-700">
+                  (Completed in {submittedScreening.timeSpanFormatted})
+                </span>
+              ) : null}
             </p>
             <Button variant="outline" size="sm" className="mt-3" onClick={onToggleFeedback}>
               {showFeedback ? 'Hide Feedback' : 'View Feedback'}
@@ -4010,9 +4154,9 @@ function ExamRound({
       }}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Online Examination — {job?.title ?? 'Technical Assessment'}</DialogTitle>
+            <DialogTitle>Screening Assessment — {job?.title ?? 'Technical & Scenario Test'}</DialogTitle>
             <DialogDescription>
-              {examQuestions.length} questions · {durationMins} minutes · Cutoff {passingScore}%
+              {examQuestions.length} Objective MCQs + {SCREENING_WRITTEN_QUESTIONS.length} Written Scenario Questions (Max 100 words each) · Max {durationMins} mins · Cutoff {passingScore}%
             </DialogDescription>
           </DialogHeader>
 
@@ -4020,9 +4164,9 @@ function ExamRound({
             <div className="space-y-4">
               <div className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground">
                 <ul className="list-disc pl-5 space-y-1.5">
-                  <li>You will answer <strong>{examQuestions.length} randomized questions</strong> in <strong>{durationMins} minutes</strong>.</li>
-                  <li>The timer starts as soon as you click <strong>Start Exam Now</strong> and continues accurately across page refreshes.</li>
-                  <li>Answers are saved automatically as you make your selections.</li>
+                  <li>You will answer <strong>{examQuestions.length} randomized MCQ questions</strong> and <strong>{SCREENING_WRITTEN_QUESTIONS.length} written scenario questions</strong> (up to <strong>{SCREENING_MAX_WORDS_PER_ANSWER} words</strong> each) within <strong>{durationMins} minutes</strong>.</li>
+                  <li>The timer starts as soon as you click <strong>Start Exam Now</strong> and tracks your exact elapsed time.</li>
+                  <li>If you finish before the time limit, click <strong>Submit Assessment</strong> anytime to submit and exit the exam.</li>
                 </ul>
               </div>
               <DialogFooter>
@@ -4033,9 +4177,10 @@ function ExamRound({
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="sticky top-0 z-10 flex items-center justify-between rounded-lg border bg-indigo-50/95 backdrop-blur px-4 py-3 shadow-sm">
+              <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-indigo-50/95 backdrop-blur px-4 py-3 shadow-sm">
                 <span className="text-sm font-semibold text-indigo-950 flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-indigo-600" /> Exam In Progress ({Object.keys(selectedAnswers).length}/{examQuestions.length})
+                  <FileText className="h-4 w-4 text-indigo-600" />
+                  MCQs: {Object.keys(selectedAnswers).length}/{examQuestions.length} · Written: {SCREENING_WRITTEN_QUESTIONS.filter((wq) => countScreeningWords(writtenResponses[wq.id] || '') > 0).length}/{SCREENING_WRITTEN_QUESTIONS.length}
                 </span>
                 <span className={`flex items-center gap-1.5 font-mono font-bold bg-white px-3 py-1 rounded-md border ${
                   safeTimeLeft <= 60 ? 'text-red-600 border-red-200 animate-pulse' : 'text-indigo-700 border-indigo-200'
@@ -4044,8 +4189,13 @@ function ExamRound({
                 </span>
               </div>
 
-              {/* Randomized Assessment Questions */}
-              <div className="space-y-5">
+              {/* Part 1: Randomized Objective Assessment Questions */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b pb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                    Part 1 · Objective Multiple-Choice Questions ({examQuestions.length})
+                  </h4>
+                </div>
                 {examQuestions.map((q, qIndex) => (
                   <div key={q.id} className="rounded-xl border bg-card p-4 space-y-3 shadow-sm">
                     <div className="flex items-start justify-between gap-2">
@@ -4085,10 +4235,68 @@ function ExamRound({
                 ))}
               </div>
 
-              <DialogFooter className="border-t pt-4 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">
-                  Answered: {Object.keys(selectedAnswers).length} / {examQuestions.length}
-                </span>
+              {/* Part 2: 5 Written Scenario Questions (Max 100 words each) */}
+              <div className="space-y-4 pt-2">
+                <div className="flex items-center justify-between border-b pb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                    Part 2 · Written Scenario Questions ({SCREENING_WRITTEN_QUESTIONS.length} Questions · Max {SCREENING_MAX_WORDS_PER_ANSWER} words each)
+                  </h4>
+                </div>
+                {SCREENING_WRITTEN_QUESTIONS.map((wq, wIdx) => {
+                  const ansText = writtenResponses[wq.id] || ''
+                  const wc = countScreeningWords(ansText)
+                  const atLimit = wc >= wq.maxWords
+                  return (
+                    <div key={wq.id} className="rounded-xl border border-indigo-100 bg-card p-4 space-y-2.5 shadow-sm">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-semibold text-sm text-slate-900 leading-snug">
+                          <span className="text-indigo-600 mr-1.5">S{wIdx + 1}.</span> {wq.question}
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] shrink-0 font-semibold ${
+                            atLimit
+                              ? 'border-red-300 bg-red-50 text-red-700'
+                              : wc >= 85
+                                ? 'border-amber-300 bg-amber-50 text-amber-700'
+                                : 'text-slate-600'
+                          }`}
+                        >
+                          {wc} / {wq.maxWords} words
+                        </Badge>
+                      </div>
+                      <Textarea
+                        rows={4}
+                        value={ansText}
+                        onChange={(e) => handleWrittenChange(wq.id, e.target.value)}
+                        placeholder={`Type your response here (maximum ${wq.maxWords} words)...`}
+                        className="text-xs leading-relaxed resize-y"
+                      />
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className={atLimit || wordLimitHit[wq.id] ? 'text-red-600 font-medium' : 'text-muted-foreground'}>
+                          {atLimit
+                            ? `Word limit reached (maximum ${wq.maxWords} words permitted).`
+                            : `Enter up to ${wq.maxWords} words (${wq.maxWords - wc} words remaining).`}
+                        </span>
+                        <span className="text-muted-foreground font-mono">
+                          {wc}/{wq.maxWords}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <DialogFooter className="border-t pt-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-muted-foreground">
+                  <div>
+                    MCQs Answered: <strong>{Object.keys(selectedAnswers).length} / {examQuestions.length}</strong> · Written Answered:{' '}
+                    <strong>{SCREENING_WRITTEN_QUESTIONS.filter((wq) => countScreeningWords(writtenResponses[wq.id] || '') > 0).length} / {SCREENING_WRITTEN_QUESTIONS.length}</strong>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Finished early? Click Submit Assessment to save your answers and exit the exam.
+                  </div>
+                </div>
                 <Button onClick={handleFinalSubmit} disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700 text-white">
                   {submitting ? 'Submitting...' : 'Submit Assessment'}
                 </Button>

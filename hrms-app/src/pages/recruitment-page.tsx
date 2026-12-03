@@ -21,6 +21,14 @@ import {
 import {
   getCandidateVerificationDocs,
 } from '@/lib/api/candidatePortal'
+import {
+  SCREENING_MAX_DURATION_MINS,
+  SCREENING_MAX_WORDS_PER_ANSWER,
+  SCREENING_WRITTEN_QUESTIONS,
+  parseScreeningConfigFromNotes,
+  resolveScreeningSubmission,
+  type ScreeningSubmissionPayload,
+} from '@/lib/api/screeningExam'
 import { fetchCandidateResume } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -779,6 +787,82 @@ function CandidateResumeSheet({ candidate }: { candidate: any }) {
   )
 }
 
+function ScreeningAssessmentViewer({
+  submission,
+  configuredDurationMins,
+}: {
+  submission: ScreeningSubmissionPayload
+  configuredDurationMins?: number | null
+}) {
+  const responseMap = new Map(submission.writtenResponses.map((r) => [r.id, r]))
+  const displayItems =
+    submission.writtenResponses.length > 0
+      ? submission.writtenResponses
+      : SCREENING_WRITTEN_QUESTIONS.map((q) => {
+          const match = responseMap.get(q.id)
+          return {
+            id: q.id,
+            question: q.question,
+            answer: match?.answer || '',
+            wordCount: match?.wordCount || 0,
+          }
+        })
+
+  const limitMins = configuredDurationMins ?? submission.durationLimitMins ?? SCREENING_MAX_DURATION_MINS
+
+  return (
+    <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-3">
+        <div>
+          <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-950 flex items-center gap-1.5">
+            <Clock className="h-4 w-4 text-indigo-600" /> Screening Assessment Time Span &amp; Responses
+          </h4>
+          <p className="text-[11px] text-slate-600 mt-0.5">
+            Started: {formatDateTime(submission.startedAt)} · Submitted: {formatDateTime(submission.completedAt)}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge className="bg-indigo-600 hover:bg-indigo-600 text-white font-semibold text-xs px-2.5 py-1">
+            Time Taken: {submission.timeSpanFormatted}
+          </Badge>
+          <Badge variant="outline" className="bg-white text-slate-700 text-xs">
+            Limit: {limitMins} mins
+          </Badge>
+          {submission.mcqTotal > 0 && (
+            <Badge variant="outline" className="bg-white text-indigo-700 border-indigo-200 text-xs">
+              MCQs: {submission.mcqAnswered}/{submission.mcqTotal} answered
+              {typeof submission.mcqCorrect === 'number' ? ` (${submission.mcqCorrect} correct)` : ''}
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {displayItems.map((item, idx) => (
+          <div key={item.id || idx} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-900 leading-snug">
+                <span className="text-indigo-600 mr-1.5">Q{idx + 1}.</span>
+                {item.question}
+              </p>
+              <Badge variant="outline" className="text-[10px] shrink-0 text-slate-600">
+                {item.wordCount} / {SCREENING_MAX_WORDS_PER_ANSWER} words
+              </Badge>
+            </div>
+            <div className="rounded-md bg-slate-50 border border-slate-100 p-2.5 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+              {item.answer ? (
+                item.answer
+              ) : (
+                <span className="italic text-muted-foreground">No written response entered.</span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function CandidatesTab() {
   const navigate = useNavigate()
   const { data: candidates = [], isLoading } = useCandidates()
@@ -1144,6 +1228,29 @@ function CandidatesTab() {
                         <p className="text-[11px] text-muted-foreground">
                           {c.source ? c.source.split('(')[0].trim() : 'Website Application'}
                         </p>
+                        {(() => {
+                          const screeningSub = resolveScreeningSubmission({
+                            candidateId: c.id,
+                            candidateEmail: c.email,
+                            candidateNotes: (c as any).notes,
+                            examStartedAt: c.exam_started_at,
+                            examCompletedAt: c.exam_completed_at,
+                          })
+                          if (!screeningSub) return null
+                          return (
+                            <div className="mt-1">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedCandidate(c)}
+                                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-semibold border bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100 transition-colors"
+                                title="View screening test time span and candidate responses"
+                              >
+                                <Clock className="h-2.5 w-2.5" />
+                                Screening: {screeningSub.timeSpanFormatted}
+                              </button>
+                            </div>
+                          )
+                        })()}
                         {(() => {
                           const candNotes = (c as any).notes || ''
                           const candStatus = (c.status || '').toLowerCase()
@@ -1582,6 +1689,42 @@ function CandidatesTab() {
                   </div>
                 </div>
 
+                {/* Screening Test Responses & Time Span Section */}
+                {(() => {
+                  const screeningSub = resolveScreeningSubmission({
+                    candidateId: c.id,
+                    candidateEmail: c.email,
+                    candidateNotes: c.notes,
+                    examStartedAt: c.exam_started_at,
+                    examCompletedAt: c.exam_completed_at,
+                  })
+                  const screeningCfg = parseScreeningConfigFromNotes(c.notes)
+                  if (screeningSub) {
+                    return (
+                      <div className="border-t pt-4">
+                        <ScreeningAssessmentViewer
+                          submission={screeningSub}
+                          configuredDurationMins={screeningCfg?.durationMins}
+                        />
+                      </div>
+                    )
+                  }
+                  if (screeningCfg) {
+                    return (
+                      <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 text-xs text-indigo-950 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 font-medium">
+                          <Clock className="h-4 w-4 text-indigo-600" />
+                          Screening Test Scheduled (Max Duration: {screeningCfg.durationMins} mins)
+                        </span>
+                        <Badge variant="outline" className="bg-white text-indigo-700 border-indigo-200 text-[11px]">
+                          {c.exam_started_at && !c.exam_completed_at ? 'In Progress' : 'Awaiting Submission'}
+                        </Badge>
+                      </div>
+                    )
+                  }
+                  return null
+                })()}
+
                 {/* Pre-Offer Verification Documents Section */}
                 <div className="space-y-1.5 border-t pt-4">
                   <CandidateDocumentsAdminViewer
@@ -1861,7 +2004,9 @@ function InterviewsTab() {
   const [jobId, setJobId] = useState('')
   const [interviewerId, setInterviewerId] = useState('')
   const [round, setRound] = useState('Screening')
+  const [screeningDuration, setScreeningDuration] = useState(String(SCREENING_MAX_DURATION_MINS))
   const [scheduledAt, setScheduledAt] = useState('')
+  const [screeningViewInterview, setScreeningViewInterview] = useState<Interview | null>(null)
   const [mode, setMode] = useState('video')
   const [directDocsCollection, setDirectDocsCollection] = useState(false)
   const [link, setLink] = useState('')
@@ -1927,12 +2072,15 @@ function InterviewsTab() {
     setFeedbackStatus(i.status === 'passed' ? 'passed' : i.status === 'failed' ? 'failed' : 'completed')
     setFeedbackRating(i.rating ?? 4)
     setFeedbackText(i.feedback ?? '')
-    setFeedbackMetrics(i.metrics ?? {
+    const defaultMetrics: Record<string, number> = {
       'Technical Proficiency': 4,
       'Problem Solving': 4,
       'Communication': 4,
       'Cultural Fit': 4,
-    })
+    }
+    const rawMetrics = i.metrics && typeof i.metrics === 'object' ? i.metrics : {}
+    const numericEntries = Object.entries(rawMetrics).filter(([, val]) => typeof val === 'number' && Number.isFinite(val))
+    setFeedbackMetrics(numericEntries.length > 0 ? Object.fromEntries(numericEntries) : defaultMetrics)
   }
 
   const saveFeedback = async (e: React.FormEvent) => {
@@ -1996,6 +2144,11 @@ function InterviewsTab() {
     if (!candidateId || !scheduledAt) return
     const isFaceToFace = mode === 'face_to_face'
     const effectiveRound = isFaceToFace ? 'Face-to-Face Interview' : round || undefined
+    const isScreeningSchedule = !isFaceToFace && (effectiveRound || '').toLowerCase().includes('screen')
+    const clampedScreeningMins = Math.min(
+      SCREENING_MAX_DURATION_MINS,
+      Math.max(1, Math.round(Number(screeningDuration) || SCREENING_MAX_DURATION_MINS))
+    )
 
     await create.mutateAsync({
       candidate_id: candidateId,
@@ -2008,6 +2161,7 @@ function InterviewsTab() {
         ? (link || 'Oklut Office / Corporate Headquarters')
         : ((round === 'Screening' ? (examLink || link) : (link || examLink)) || undefined),
       exam_link: isFaceToFace ? undefined : ((examLink || link) || undefined),
+      screening_duration_mins: isScreeningSchedule ? clampedScreeningMins : undefined,
     })
 
     // If direct document collection is explicitly enabled, trigger email and unlock portal docs
@@ -2062,7 +2216,7 @@ function InterviewsTab() {
     }
 
     setDialog(false)
-    setCandidateId(''); setJobId(''); setInterviewerId(''); setLink(''); setExamLink(''); setDirectDocsCollection(false)
+    setCandidateId(''); setJobId(''); setInterviewerId(''); setLink(''); setExamLink(''); setDirectDocsCollection(false); setScreeningDuration(String(SCREENING_MAX_DURATION_MINS))
   }
 
   const pendingReschedules = interviews.filter(
@@ -2171,6 +2325,23 @@ function InterviewsTab() {
               <tbody>
                 {filteredInterviews.map((i) => {
                   const hasRescheduleReq = i.reschedule_requested === true && i.reschedule_status === 'pending'
+                  const isScreeningRound =
+                    (i.round || '').toLowerCase().includes('screen') ||
+                    (i.round || '').toLowerCase().includes('exam') ||
+                    (i.round || '').toLowerCase().includes('round 1')
+                  const screeningSub = isScreeningRound
+                    ? resolveScreeningSubmission({
+                        candidateId: i.candidate_id,
+                        candidateEmail: i.candidate?.email,
+                        candidateNotes: (i.candidate as any)?.notes,
+                        interviewMetrics: i.metrics as any,
+                        examStartedAt: (i.candidate as any)?.exam_started_at ?? i.attended_at,
+                        examCompletedAt: (i.candidate as any)?.exam_completed_at,
+                      })
+                    : null
+                  const screeningCfg = isScreeningRound
+                    ? parseScreeningConfigFromNotes((i.candidate as any)?.notes)
+                    : null
 
                   return (
                     <tr key={i.id} className="border-b last:border-0 hover:bg-muted/10">
@@ -2190,10 +2361,23 @@ function InterviewsTab() {
                         )}
                       </td>
                       <td className="px-4 py-2.5 font-medium">
-                        {i.round}
+                        <div>{i.round}</div>
                         <p className="text-[10px] text-muted-foreground">
                           {i.job_opening?.requirements?.includes('Fresher') ? '(Fresher Track)' : '(Experienced Track)'}
                         </p>
+                        {isScreeningRound && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                              Max {screeningCfg?.durationMins ?? SCREENING_MAX_DURATION_MINS} mins
+                            </span>
+                            {screeningSub && (
+                              <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                <Clock className="h-2.5 w-2.5" />
+                                Span: {screeningSub.timeSpanFormatted}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5">{i.job_opening?.title ?? '—'}</td>
                       <td className="px-4 py-2.5">{i.interviewer ? `${i.interviewer.first_name} ${i.interviewer.last_name}` : '—'}</td>
@@ -2293,6 +2477,18 @@ function InterviewsTab() {
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-2">
+                          {isScreeningRound && screeningSub && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setScreeningViewInterview(i)}
+                              className="h-8 text-xs gap-1.5 font-semibold border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
+                              title="View candidate screening responses and exam time span"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              View Responses
+                            </Button>
+                          )}
                           <div className="relative inline-flex items-center">
                             {hasRescheduleReq && (
                               <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5 z-20 pointer-events-none">
@@ -2567,6 +2763,39 @@ function InterviewsTab() {
               <Label>Scheduled at *</Label>
               <Input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} required />
             </div>
+            {mode !== 'face_to_face' && round === 'Screening' && (
+              <div className="space-y-1.5 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="screening-duration" className="text-xs font-semibold text-indigo-950">
+                    Screening Test Duration (Minutes · Max {SCREENING_MAX_DURATION_MINS} mins)
+                  </Label>
+                  <Badge variant="outline" className="bg-white text-indigo-700 border-indigo-200 text-[10px]">
+                    Includes 5 Scenario Qs (100 words max)
+                  </Badge>
+                </div>
+                <Input
+                  id="screening-duration"
+                  type="number"
+                  min={1}
+                  max={SCREENING_MAX_DURATION_MINS}
+                  value={screeningDuration}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                    if (raw === '') {
+                      setScreeningDuration('')
+                      return
+                    }
+                    const n = Number(raw)
+                    if (!Number.isNaN(n)) {
+                      setScreeningDuration(String(Math.min(SCREENING_MAX_DURATION_MINS, Math.max(1, Math.round(n)))))
+                    }
+                  }}
+                />
+                <p className="text-[11px] text-slate-600">
+                  Capped at {SCREENING_MAX_DURATION_MINS} minutes maximum. Candidates can submit early upon completion, and exact elapsed time plus their written answers will appear here.
+                </p>
+              </div>
+            )}
             {mode !== 'face_to_face' && (
               <div className="space-y-2">
                 <Label>Exam link (Optional)</Label>
@@ -2592,15 +2821,70 @@ function InterviewsTab() {
         </DialogContent>
       </Dialog>
 
+      {/* Screening Test Responses & Time Span Modal */}
+      <Dialog open={!!screeningViewInterview} onOpenChange={(open) => !open && setScreeningViewInterview(null)}>
+        <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
+          {screeningViewInterview && (() => {
+            const iv = screeningViewInterview
+            const sub = resolveScreeningSubmission({
+              candidateId: iv.candidate_id,
+              candidateEmail: iv.candidate?.email,
+              candidateNotes: (iv.candidate as any)?.notes,
+              interviewMetrics: iv.metrics as any,
+              examStartedAt: (iv.candidate as any)?.exam_started_at ?? iv.attended_at,
+              examCompletedAt: (iv.candidate as any)?.exam_completed_at,
+            })
+            const cfg = parseScreeningConfigFromNotes((iv.candidate as any)?.notes)
+            return (
+              <div className="space-y-4">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <FileText className="h-5 w-5 text-indigo-600" />
+                    Screening Assessment Submission — {iv.candidate?.name || 'Candidate'}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {iv.job_opening?.title ? `${iv.job_opening.title} · ` : ''}Round: {iv.round}
+                  </DialogDescription>
+                </DialogHeader>
+                {sub ? (
+                  <ScreeningAssessmentViewer submission={sub} configuredDurationMins={cfg?.durationMins} />
+                ) : (
+                  <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+                    Candidate has not submitted screening responses yet.
+                  </div>
+                )}
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setScreeningViewInterview(null)}>Close</Button>
+                </DialogFooter>
+              </div>
+            )
+          })()}
+        </DialogContent>
+      </Dialog>
+
       {/* Feedback Dialog */}
       <Dialog open={!!feedbackModal} onOpenChange={(open) => !open && setFeedbackModal(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Interview Assessment &amp; Feedback</DialogTitle>
             <DialogDescription>
               {feedbackModal?.candidate?.name} · {feedbackModal?.round}
             </DialogDescription>
           </DialogHeader>
+          {feedbackModal && ((feedbackModal.round || '').toLowerCase().includes('screen') || (feedbackModal.round || '').toLowerCase().includes('exam')) && (() => {
+            const sub = resolveScreeningSubmission({
+              candidateId: feedbackModal.candidate_id,
+              candidateEmail: feedbackModal.candidate?.email,
+              candidateNotes: (feedbackModal.candidate as any)?.notes,
+              interviewMetrics: feedbackModal.metrics as any,
+              examStartedAt: (feedbackModal.candidate as any)?.exam_started_at ?? feedbackModal.attended_at,
+              examCompletedAt: (feedbackModal.candidate as any)?.exam_completed_at,
+            })
+            const cfg = parseScreeningConfigFromNotes((feedbackModal.candidate as any)?.notes)
+            return sub ? (
+              <ScreeningAssessmentViewer submission={sub} configuredDurationMins={cfg?.durationMins} />
+            ) : null
+          })()}
           <form onSubmit={saveFeedback} className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">

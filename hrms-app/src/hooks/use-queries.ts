@@ -520,7 +520,7 @@ export function useCreateInterview() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
     mutationFn: api.createInterview,
-    onSuccess: () => { invalidate([queryKeys.interviews]); toast.success('Interview scheduled') },
+    onSuccess: () => { invalidate([queryKeys.interviews, queryKeys.candidates]); toast.success('Interview scheduled') },
     onError: toastError,
   })
 }

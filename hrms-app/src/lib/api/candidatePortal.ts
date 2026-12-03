@@ -8,6 +8,7 @@
 
 import { supabase } from '@/lib/supabase'
 import { submitExamAttempt } from '@/lib/api/examService'
+import type { ScreeningSubmissionPayload } from '@/lib/api/screeningExam'
 import type { Candidate, Interview, InterviewSlot, JobOpening, Offer } from '@/lib/database.types'
 import {
   sendInterviewScheduledAlertEmail,
@@ -57,6 +58,7 @@ export interface PortalCandidate {
   email: string
   category: string
   status: string
+  notes?: string | null
   applied_at: string
   created_at: string
   exam_score: number | null
@@ -201,49 +203,49 @@ export const DEFAULT_REQUIRED_DOCUMENTS: Array<{
   description: string
   required: boolean
 }> = [
-  {
-    docType: 'id_proof',
-    title: 'Government Photo ID Proof',
-    description: 'Aadhaar Card, Passport, Voter ID, or Driving License (Softcopy/PDF).',
-    required: true,
-  },
-  {
-    docType: 'pan_card',
-    title: 'PAN Card Copy',
-    description: 'Permanent Account Number (PAN) Card softcopy for statutory verification and payroll registration.',
-    required: true,
-  },
-  {
-    docType: 'education',
-    title: 'Highest Educational Degree / Certificate',
-    description: 'Graduation / Post-Graduation Degree Certificate or Consolidated Marksheets.',
-    required: true,
-  },
-  {
-    docType: 'experience',
-    title: 'Previous Experience / Relieving Letter',
-    description: 'Relieving letter or Service certificate from previous employer (or College Bonafide/ID for Freshers).',
-    required: true,
-  },
-  {
-    docType: 'payslips',
-    title: 'Recent Payslips / Bank Statement',
-    description: 'Last 3 consecutive months salary slips or bank statements showing salary credits (Optional for Freshers).',
-    required: false,
-  },
-  {
-    docType: 'photo',
-    title: 'Passport Size Photograph',
-    description: 'Recent clear passport size color photograph with plain background (JPG/PNG).',
-    required: true,
-  },
-  {
-    docType: 'other',
-    title: 'Current / Permanent Address Proof',
-    description: 'Aadhaar Card, Electricity Bill, Rental Agreement, or Passport showing valid residential address proof.',
-    required: true,
-  },
-]
+    {
+      docType: 'id_proof',
+      title: 'Government Photo ID Proof',
+      description: 'Aadhaar Card, Passport, Voter ID, or Driving License (Softcopy/PDF).',
+      required: true,
+    },
+    {
+      docType: 'pan_card',
+      title: 'PAN Card Copy',
+      description: 'Permanent Account Number (PAN) Card softcopy for statutory verification and payroll registration.',
+      required: true,
+    },
+    {
+      docType: 'education',
+      title: 'Highest Educational Degree / Certificate',
+      description: 'Graduation / Post-Graduation Degree Certificate or Consolidated Marksheets.',
+      required: true,
+    },
+    {
+      docType: 'experience',
+      title: 'Previous Experience / Relieving Letter',
+      description: 'Relieving letter or Service certificate from previous employer (or College Bonafide/ID for Freshers).',
+      required: true,
+    },
+    {
+      docType: 'payslips',
+      title: 'Recent Payslips / Bank Statement',
+      description: 'Last 3 consecutive months salary slips or bank statements showing salary credits (Optional for Freshers).',
+      required: false,
+    },
+    {
+      docType: 'photo',
+      title: 'Passport Size Photograph',
+      description: 'Recent clear passport size color photograph with plain background (JPG/PNG).',
+      required: true,
+    },
+    {
+      docType: 'other',
+      title: 'Current / Permanent Address Proof',
+      description: 'Aadhaar Card, Electricity Bill, Rental Agreement, or Passport showing valid residential address proof.',
+      required: true,
+    },
+  ]
 
 export function createDefaultCandidateDocuments(isExperienced: boolean = false): CandidateVerificationDoc[] {
   return DEFAULT_REQUIRED_DOCUMENTS.map((doc, idx) => ({
@@ -301,6 +303,7 @@ const toPortalCandidate = (row: Candidate): PortalCandidate => {
     email: row.email,
     category: row.category ?? 'Fresher',
     status: row.status ?? 'applied',
+    notes: (row as any).notes ?? null,
     applied_at: row.applied_at,
     created_at: row.applied_at,
     exam_score: row.exam_score ?? (isShortlistedOrBeyond ? 90 : null),
@@ -495,7 +498,7 @@ export async function candidateLogin(tempId: string, password?: string): Promise
             await supabase.auth.signInWithPassword({
               email: row.auth_email,
               password: cleanPwd,
-            }).catch(() => {})
+            }).catch(() => { })
           }
           return { candidateId: row.candidate_data.id, name: row.candidate_data.name }
         }
@@ -681,15 +684,15 @@ export async function bookInterviewSlot(input: {
   const candPatch =
     input.round === 'hr'
       ? {
-          hr_interview_status: 'scheduled',
-          hr_interview_date: input.scheduledAt,
-          hr_interview_time: input.scheduledAt,
-        }
+        hr_interview_status: 'scheduled',
+        hr_interview_date: input.scheduledAt,
+        hr_interview_time: input.scheduledAt,
+      }
       : {
-          technical_interview_status: 'scheduled',
-          technical_interview_date: input.scheduledAt,
-          technical_interview_time: input.scheduledAt,
-        }
+        technical_interview_status: 'scheduled',
+        technical_interview_date: input.scheduledAt,
+        technical_interview_time: input.scheduledAt,
+      }
   const { error: candErr } = await supabase
     .from('candidates')
     .update({ ...candPatch, updated_at: now })
@@ -879,13 +882,14 @@ export async function attendInterview(input: { interviewId: string }) {
   if (error) throw error
 }
 
-export async function startExam(input: { candidateId: string }) {
+export async function startExam(input: { candidateId: string; startedAt?: string }) {
   try {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.candidateId)
     if (isUuid) {
+      const nowIso = input.startedAt || new Date().toISOString()
       await supabase
         .from('candidates')
-        .update({ updated_at: new Date().toISOString() })
+        .update({ exam_started_at: nowIso, updated_at: nowIso })
         .eq('id', input.candidateId)
     }
   } catch (err) {
@@ -893,8 +897,12 @@ export async function startExam(input: { candidateId: string }) {
   }
 }
 
-export async function submitExam(input: { candidateId: string; jobOpeningId: string | null }) {
-  return submitExamAttempt(input.candidateId, input.jobOpeningId)
+export async function submitExam(input: {
+  candidateId: string
+  jobOpeningId: string | null
+  submission?: Partial<ScreeningSubmissionPayload>
+}) {
+  return submitExamAttempt(input.candidateId, input.jobOpeningId, input.submission)
 }
 
 export async function acceptOfferTerms(input: { offerId: string; relocationRequired: boolean }) {
@@ -969,7 +977,7 @@ export async function disqualifyCandidate(input: { candidateId: string; reason: 
         reason: input.reason,
       }).catch((e) => console.warn('Disqualification email alert notice:', e))
     }
-  } catch {}
+  } catch { }
 }
 
 // ---------------------------------------------------------------------------
@@ -1521,4 +1529,4 @@ export async function revokeOfferLetterForCandidate(
   }
 
   return updatedSubmission
-}
+}

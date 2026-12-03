@@ -196,6 +196,7 @@ export default function BankDetailsPage() {
   const [viewModalOpen, setViewModalOpen] = useState(false)
   const [viewingBankDetail, setViewingBankDetail] = useState<EmployeeBankDetail | null>(null)
   const [copiedAcc, setCopiedAcc] = useState<string | null>(null)
+  const [sizeLimitPopup, setSizeLimitPopup] = useState<{ fileName: string; fileSizeMb: string } | null>(null)
 
   // Load all employees from Supabase
   const loadEmployees = async () => {
@@ -1678,8 +1679,13 @@ export default function BankDetailsPage() {
                           onChange={(e) => {
                             const file = e.target.files?.[0]
                             if (file) {
-                              if (file.size > 5 * 1024 * 1024) {
-                                toast.error('File exceeds maximum size of 5MB. Please choose a smaller file.')
+                              if (file.size >= 5 * 1024 * 1024) {
+                                e.target.value = ''
+                                setSizeLimitPopup({
+                                  fileName: file.name,
+                                  fileSizeMb: (file.size / (1024 * 1024)).toFixed(2),
+                                })
+                                toast.error('5 MB is the maximum file size limit. Please compress your document and upload again.')
                                 return
                               }
                               setDocumentProofName(file.name)
@@ -2671,6 +2677,53 @@ export default function BankDetailsPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Document Size Limit Exceeded Popup */}
+      <Dialog open={!!sizeLimitPopup} onOpenChange={(open) => { if (!open) setSizeLimitPopup(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-slate-900">
+                  File Size Limit Reached (5 MB Max)
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                  The selected document was not uploaded.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {sizeLimitPopup && (
+            <div className="space-y-3 py-2 text-sm text-slate-700">
+              <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3 text-xs space-y-1">
+                <p className="font-semibold text-rose-900 break-all">
+                  {sizeLimitPopup.fileName} ({sizeLimitPopup.fileSizeMb} MB)
+                </p>
+                <p className="text-rose-700">
+                  Maximum allowed size is <span className="font-semibold">5 MB</span>. Files of 5 MB or more cannot be accepted.
+                </p>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                5 MB is the upload limit for bank proof documents. Please compress the file below 5 MB and upload again.
+              </p>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              onClick={() => setSizeLimitPopup(null)}
+              className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white"
+            >
+              OK, I&apos;ll Compress &amp; Upload
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

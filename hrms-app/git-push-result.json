@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-03T08:42:16.193Z",
+  "timestamp": "2026-12-03T08:52:35.529Z",
   "repoDir": "c:\\Users\\Gouda Suryani\\Downloads\\HRMS_app-main (1)\\HRMS_app-main",
   "steps": [
     {
@@ -16,19 +16,19 @@
     },
     {
       "step": "git commit",
-      "output": "[main fc95097] feat: optimize SMTP queue resilience, priority candidate alerts, and recruitment email pipeline\n 2 files changed, 34 insertions(+), 38 deletions(-)\n"
+      "output": "[main 65fef51] feat: optimize SMTP queue resilience, priority candidate alerts, and recruitment email pipeline\n 2 files changed, 62 insertions(+), 66 deletions(-)\n"
     },
     {
       "step": "git push origin main",
-      "error": "Command failed: git push origin main\nTo https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n",
+      "error": "Command failed: git push origin main\nfatal: unable to access 'https://github.com/Suryani-76/HRMS_app.git/': Could not resolve host: github.com\n",
       "stdout": "",
-      "stderr": "To https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n"
+      "stderr": "fatal: unable to access 'https://github.com/Suryani-76/HRMS_app.git/': Could not resolve host: github.com\n"
     },
     {
       "step": "stderr",
-      "output": "To https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n"
+      "output": "fatal: unable to access 'https://github.com/Suryani-76/HRMS_app.git/': Could not resolve host: github.com\n"
     }
   ],
   "success": false,
-  "error": "Command failed: git push origin main\nTo https://github.com/Suryani-76/HRMS_app.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/Suryani-76/HRMS_app.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.\n"
+  "error": "Command failed: git push origin main\nfatal: unable to access 'https://github.com/Suryani-76/HRMS_app.git/': Could not resolve host: github.com\n"
 }

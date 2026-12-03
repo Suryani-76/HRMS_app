@@ -3519,8 +3519,15 @@ function DocumentationTab() {
       const passedInterviews = candInterviews.filter((i) => (i.status || '').toLowerCase() === 'passed')
       const f2fPassed = isF2F && (notes.includes('[F2F_PASSED: true]') || candInterviews.some((i) => ((i.mode || '').toLowerCase().includes('face') || (i.round || '').toLowerCase().includes('face')) && (i.status || '').toLowerCase() === 'passed'))
 
-      const isFresher = (cand.category || '').toLowerCase() !== 'experienced'
-      const virtualAllPassed = isFresher ? passedInterviews.length >= 2 || candStatusNorm === 'shortlisted' : passedInterviews.length >= 1 || candStatusNorm === 'shortlisted'
+      const hasScreening = candInterviews.some((i) => {
+        const r = (i.round || '').toLowerCase()
+        return r.includes('screen') || r.includes('exam') || r.includes('round 1')
+      })
+      const hrRoundCleared =
+        cand.hr_interview_status === 'passed' ||
+        candStatusNorm === 'hr round' ||
+        passedInterviews.some((i) => (i.round || '').toLowerCase().includes('hr'))
+      const virtualAllPassed = hrRoundCleared || (hasScreening ? passedInterviews.length >= 3 : passedInterviews.length >= 2)
       const isEligibleForDocs = isDirectTrack || f2fPassed || virtualAllPassed || candStatusNorm.includes('verified') || candStatusNorm.includes('offer') || candStatusNorm === 'hired'
 
       // Determine document stage
@@ -3589,7 +3596,8 @@ function DocumentationTab() {
     try {
       const existingNotes = (cand as any)?.notes || ''
       let updatedNotes = existingNotes
-      if (!updatedNotes.includes('[DIRECT_DOCS: true]')) {
+      const candHasInterviews = interviews.some((i) => i.candidate_id === cand.id)
+      if (!candHasInterviews && !updatedNotes.includes('[DIRECT_DOCS: true]')) {
         updatedNotes = `${updatedNotes}\n[DIRECT_DOCS: true]`.trim()
       }
       if (!updatedNotes.includes('[DOCS_REQUESTED: true]')) {

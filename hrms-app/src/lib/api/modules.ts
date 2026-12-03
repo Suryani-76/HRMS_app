@@ -738,13 +738,9 @@ export async function updateInterviewStatus(
         }
       } else if (roundLower.includes('hr') || roundLower.includes('round 3')) {
         if (isPassed) {
-          candStatus = 'Document Collection'
+          candStatus = 'HR Round'
           candUpdate.hr_interview_status = 'passed'
           candUpdate.hr_interview_feedback = combinedFeedback || 'HR round cleared successfully.'
-          const existingNotes = (await supabase.from('candidates').select('notes').eq('id', data.candidate_id).maybeSingle())?.data?.notes || ''
-          let newNotes = existingNotes
-          if (!newNotes.includes('[DOCS_REQUESTED: true]')) newNotes = `${newNotes}\n[DOCS_REQUESTED: true]`.trim()
-          candUpdate.notes = newNotes
         } else if (isFailed) {
           candStatus = 'Rejected'
           candUpdate.hr_interview_status = 'failed'

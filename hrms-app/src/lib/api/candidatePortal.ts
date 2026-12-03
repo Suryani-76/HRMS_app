@@ -277,7 +277,6 @@ const PORTAL_OFFER_DOCUMENT_TITLE = 'Offer of Employment'
 const toPortalCandidate = (row: Candidate): PortalCandidate => {
   const statusLower = (row.status || '').toLowerCase()
   const isShortlistedOrBeyond =
-    statusLower === 'shortlisted' ||
     statusLower === 'technical round' ||
     statusLower === 'hr round' ||
     statusLower === 'offer sent' ||

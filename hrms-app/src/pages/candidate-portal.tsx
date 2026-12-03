@@ -154,6 +154,57 @@ type DbCandidateRow = Candidate & {
   offer: Offer | null
 }
 
+function toMockInterviewFromDb(iv: any): MockInterview {
+  let rName = 'Technical Interview'
+  const rLower = (iv.round || '').toLowerCase()
+  if (rLower.includes('screen') || rLower.includes('exam') || rLower.includes('round 1')) {
+    rName = 'Screening / Online Exam'
+  } else if (rLower.includes('hr') || rLower.includes('round 3')) {
+    rName = 'HR Interview'
+  } else {
+    rName = 'Technical Interview'
+  }
+
+  let resReason = iv.reschedule_reason ?? null
+  let resPrefTime = iv.reschedule_preferred_time ?? null
+  let resAdminNote = iv.reschedule_admin_note ?? null
+
+  if (iv.feedback && typeof iv.feedback === 'string' && iv.feedback.includes('[RESCHEDULE_REQ:')) {
+    const match = iv.feedback.match(/\[RESCHEDULE_REQ:\s*preferred=([^|]*)\|reason=([^\]]*)\]/)
+    if (match) {
+      if (!resPrefTime) resPrefTime = match[1]?.trim() ?? null
+      if (!resReason) resReason = match[2]?.trim() ?? null
+    }
+  }
+
+  return {
+    id: iv.id,
+    candidate_id: iv.candidate_id,
+    job_opening_id: iv.job_opening_id ?? null,
+    interviewer: iv.interviewer
+      ? { first_name: iv.interviewer.first_name, last_name: iv.interviewer.last_name }
+      : null,
+    round: rName,
+    scheduled_at: iv.scheduled_at ?? null,
+    mode: iv.mode ?? 'online',
+    meeting_link: iv.meeting_link ?? (iv as any).exam_link ?? null,
+    status: (iv.status ?? null) as MockInterview['status'],
+    candidate_confirmed: iv.candidate_confirmed ?? false,
+    attended_at: iv.attended_at ?? null,
+    created_at: iv.created_at,
+    updated_at: iv.created_at,
+    reschedule_requested: iv.reschedule_requested ?? null,
+    reschedule_status: (iv.reschedule_status ?? null) as MockInterview['reschedule_status'],
+    reschedule_reason: resReason,
+    reschedule_preferred_time: resPrefTime,
+    reschedule_admin_note: resAdminNote,
+    feedback: iv.feedback ?? null,
+    rating: iv.rating ?? null,
+    metrics: iv.metrics ?? null,
+    slot_key: iv.slot_key ?? null,
+  }
+}
+
 // Map a Supabase candidates row (with joins) into the PortalSnapshot shape the
 // page renders. Returns null when the row is too incomplete to render (no job),
 // which sends the caller to the mock fallback.
@@ -169,7 +220,6 @@ function mapDbCandidateToSnapshot(row: DbCandidateRow): PortalSnapshot | null {
 
   const statusLower = (row.status || '').toLowerCase()
   const isShortlistedOrBeyond =
-    statusLower === 'shortlisted' ||
     statusLower === 'technical round' ||
     statusLower === 'hr round' ||
     statusLower === 'offer sent' ||
@@ -188,56 +238,7 @@ function mapDbCandidateToSnapshot(row: DbCandidateRow): PortalSnapshot | null {
     statusLower === 'hired'
 
   const rawInterviews = row.interviews ?? []
-  const interviews: MockInterview[] = rawInterviews.map((iv) => {
-    let rName = 'Technical Interview'
-    const rLower = (iv.round || '').toLowerCase()
-    if (rLower.includes('screen') || rLower.includes('exam') || rLower.includes('round 1')) {
-      rName = 'Screening / Online Exam'
-    } else if (rLower.includes('hr') || rLower.includes('round 3')) {
-      rName = 'HR Interview'
-    } else {
-      rName = 'Technical Interview'
-    }
-
-    let resReason = iv.reschedule_reason ?? null
-    let resPrefTime = iv.reschedule_preferred_time ?? null
-    let resAdminNote = iv.reschedule_admin_note ?? null
-
-    if (iv.feedback && typeof iv.feedback === 'string' && iv.feedback.includes('[RESCHEDULE_REQ:')) {
-      const match = iv.feedback.match(/\[RESCHEDULE_REQ:\s*preferred=([^|]*)\|reason=([^\]]*)\]/)
-      if (match) {
-        if (!resPrefTime) resPrefTime = match[1]?.trim() ?? null
-        if (!resReason) resReason = match[2]?.trim() ?? null
-      }
-    }
-
-    return {
-      id: iv.id,
-      candidate_id: iv.candidate_id,
-      job_opening_id: iv.job_opening_id ?? null,
-      interviewer: iv.interviewer
-        ? { first_name: iv.interviewer.first_name, last_name: iv.interviewer.last_name }
-        : null,
-      round: rName,
-      scheduled_at: iv.scheduled_at ?? null,
-      mode: iv.mode ?? 'online',
-      meeting_link: iv.meeting_link ?? (iv as any).exam_link ?? null,
-      status: (iv.status ?? null) as MockInterview['status'],
-      candidate_confirmed: iv.candidate_confirmed ?? false,
-      attended_at: iv.attended_at ?? null,
-      created_at: iv.created_at,
-      updated_at: iv.created_at,
-      reschedule_requested: iv.reschedule_requested ?? null,
-      reschedule_status: (iv.reschedule_status ?? null) as MockInterview['reschedule_status'],
-      reschedule_reason: resReason,
-      reschedule_preferred_time: resPrefTime,
-      reschedule_admin_note: resAdminNote,
-      feedback: iv.feedback ?? null,
-      rating: iv.rating ?? null,
-      metrics: iv.metrics ?? null,
-      slot_key: iv.slot_key ?? null,
-    }
-  })
+  const interviews: MockInterview[] = rawInterviews.map(toMockInterviewFromDb)
 
   // Extract real round-level feedback and score from interviews
   const examIv = interviews.find((i) => {
@@ -898,9 +899,7 @@ export default function CandidatePortalPage() {
   const categoryLower = (candidate?.category ?? '').toLowerCase()
   const jobReqLower = ((job as any)?.requirements ?? '').toLowerCase()
   const candNotesStr = typeof (candidate as any)?.notes === 'string' ? (candidate as any).notes : ''
-  const isDirectDocsManual =
-    candNotesStr.includes('[DIRECT_DOCS: true]') ||
-    candStatusNorm === 'document collection'
+  const isDirectDocsManual = candNotesStr.includes('[DIRECT_DOCS: true]')
 
   const faceToFaceInterview = interviews.find((i) => {
     const m = (i.mode || '').toLowerCase()
@@ -957,6 +956,23 @@ export default function CandidatePortalPage() {
 
         const { data, error } = await query.maybeSingle()
         if (!error && data && isMounted) {
+          let syncedInterviews: MockInterview[] | null = null
+          try {
+            const { data: ivRows } = await supabase
+              .from('interviews')
+              .select('*, interviewer:employees(first_name, last_name)')
+              .eq('candidate_id', data.id)
+              .order('scheduled_at')
+            if (Array.isArray(ivRows)) {
+              syncedInterviews = ivRows.map(toMockInterviewFromDb)
+            }
+          } catch {
+            // non-blocking interview sync
+          }
+          const syncedExamIv = syncedInterviews?.find((i) => {
+            const r = i.round.toLowerCase()
+            return r.includes('screen') || r.includes('exam') || r.includes('round 1')
+          })
           const fresh = getCandidateVerificationDocs(candidate.id, candidate.email, isExperienced, data.notes)
           const dbStatus = (data.status || '').toLowerCase()
           const uploadedCount = (fresh.documents || []).filter((d) => !!d.fileName).length
@@ -1041,11 +1057,30 @@ export default function CandidatePortalPage() {
             }
             return {
               ...prev,
+              interviews: syncedInterviews ?? prev.interviews,
               offer: nextOffer,
               candidate: {
                 ...prev.candidate,
                 status: data.status || prev.candidate.status,
                 notes: data.notes || (prev.candidate as any)?.notes,
+                exam_score:
+                  data.exam_score ??
+                  (syncedExamIv?.status === 'passed'
+                    ? syncedExamIv.rating
+                      ? syncedExamIv.rating * 20
+                      : 90
+                    : prev.candidate.exam_score),
+                exam_started_at: data.exam_started_at ?? syncedExamIv?.scheduled_at ?? prev.candidate.exam_started_at,
+                exam_completed_at:
+                  data.exam_completed_at ??
+                  (syncedExamIv && ['passed', 'completed', 'submitted'].includes((syncedExamIv.status as string) || '')
+                    ? data.updated_at || data.applied_at
+                    : prev.candidate.exam_completed_at),
+                exam_feedback: data.exam_feedback ?? prev.candidate.exam_feedback,
+                technical_interview_status: data.technical_interview_status ?? prev.candidate.technical_interview_status,
+                technical_interview_feedback: data.technical_interview_feedback ?? prev.candidate.technical_interview_feedback,
+                hr_interview_status: data.hr_interview_status ?? prev.candidate.hr_interview_status,
+                hr_interview_feedback: data.hr_interview_feedback ?? prev.candidate.hr_interview_feedback,
               },
             }
           })
@@ -1096,7 +1131,7 @@ export default function CandidatePortalPage() {
       ? Math.round((candidate.exam_score / totalQuestions) * 100)
       : (candidate?.exam_score ?? 0)
 
-  const isCandidateShortlisted = ['shortlisted', 'technical round', 'hr round', 'offer sent', 'hired'].includes(candStatusNorm)
+  const isCandidateShortlisted = ['technical round', 'hr round', 'offer sent', 'hired'].includes(candStatusNorm)
   const isCandidateAtHrOrAbove = ['hr round', 'offer sent', 'hired'].includes(candStatusNorm)
   const isCandidateOfferedOrHired = ['offer sent', 'hired'].includes(candStatusNorm)
 
@@ -1254,13 +1289,15 @@ export default function CandidatePortalPage() {
         ? 'Not Cleared'
         : candidate?.exam_completed_at != null
           ? 'Awaiting Evaluation'
-          : candidate?.exam_started_at != null && isExamLive
-            ? 'Ongoing'
-            : isExamLive
-              ? 'Live'
-              : examExpiredUnattempted
-                ? 'Unattempted'
-                : 'Scheduled'
+          : examInterviews.length === 0
+            ? 'Locked'
+            : candidate?.exam_started_at != null && isExamLive
+              ? 'Ongoing'
+              : isExamLive
+                ? 'Live'
+                : examExpiredUnattempted
+                  ? 'Unattempted'
+                  : 'Scheduled'
 
   const rounds: RoundDef[] = useMemo(() => {
     if (isDirectDocsManual) {
@@ -1379,6 +1416,8 @@ export default function CandidatePortalPage() {
       if (isExamPassed) return 'passed'
       if (scorePercentage !== null && scorePercentage < (passPercentage ?? 60)) return 'failed'
       if (awaitingEvaluation) return 'pending'
+      if (examInterviews.length === 0) return 'locked'
+      if (!examWindow.open) return 'locked'
       return 'available'
     }
     const hasExamRound = rounds.some((r) => r.key === 'exam')
@@ -1400,8 +1439,9 @@ export default function CandidatePortalPage() {
     if (booked) return 'booked'
     const bookable = recs.filter((r) => r.status === 'proposed' || (r.status === 'scheduled' && !r.candidate_confirmed))
     if (bookable.length) return 'available'
-    if (interviewSlots.some((s) => s.round === key && s.status === 'open')) return 'available'
-    return 'available'
+    const openSlots = interviewSlots.filter((s) => s.round === key && s.status === 'open')
+    if (openSlots.length > 0) return 'available'
+    return 'locked'
   }
 
   const roundStates = useMemo(() => {
@@ -1440,15 +1480,16 @@ export default function CandidatePortalPage() {
 
   const allRoundsPassed = rounds.length > 0 && rounds.every((r) => roundStates[r.key] === 'passed')
 
-  // Document collection triggered by HR via HRMS Documentation section or Direct Track
+  // Document collection is enabled only when HR explicitly sends a Document Collection request
   const isDocCollectionTriggered = useMemo(() => {
-    if (candStatusNorm === 'document collection' || candNotesStr.includes('[DIRECT_DOCS: true]')) return true
     if (candNotesStr.includes('[DOCS_REQUESTED: true]')) return true
+    if (candNotesStr.includes('[DIRECT_DOCS: true]')) return true
+    if (candNotesStr.includes('[DOCS_VERIFIED: true]') || candNotesStr.includes('[OFFER_RELEASED: true]')) return true
+    if (['document collection', 'documents verified', 'offer sent', 'offered', 'hired'].includes(candStatusNorm)) return true
     return false
   }, [candStatusNorm, candNotesStr])
 
-  // Can upload documents if all rounds passed OR explicitly triggered by HR
-  const canUploadDocs = allRoundsPassed || isDocCollectionTriggered
+  const canUploadDocs = isDocCollectionTriggered
 
   // Candidate documents verified & approved by HR/Admin
   const uploadedSoftcopiesCount = (docSubmission.documents || []).filter((d) => !!d.fileName).length
@@ -2523,7 +2564,7 @@ export default function CandidatePortalPage() {
                 return (
                   <div
                     key={round.key}
-                    className={`rounded-xl border p-4 transition-colors ${state === 'locked' && round.key !== 'exam' ? 'opacity-60 bg-muted/40' : state === 'disqualified' ? 'border-destructive/40 bg-destructive/5' : 'bg-card'
+                    className={`rounded-xl border p-4 transition-colors ${state === 'locked' ? 'opacity-60 bg-muted/40' : state === 'disqualified' ? 'border-destructive/40 bg-destructive/5' : 'bg-card'
                       }`}
                   >
                     <div className="flex items-center gap-3">
@@ -2543,9 +2584,15 @@ export default function CandidatePortalPage() {
                           {state === 'passed' && 'Cleared — results shown below'}
                           {state === 'failed' && (isRoundMissed(round.key as 'technical' | 'hr') ? 'You can no longer attend this interview' : 'Not cleared in this round')}
                           {state === 'disqualified' && 'Disqualified at this stage'}
-                          {state === 'locked' && round.key === 'exam' && examWindow.reason
-                            ? examWindow.reason
-                            : state === 'locked' && 'Locked — clear the previous round first'}
+                          {state === 'locked' && round.key === 'exam'
+                            ? examInterviews.length === 0
+                              ? 'Locked — awaiting HR to schedule your Screening Test'
+                              : (examWindow.reason || 'Locked — waiting for scheduled exam window')
+                            : state === 'locked'
+                              ? (idx > 0 && roundStates[rounds[idx - 1].key] !== 'passed'
+                                  ? 'Locked — clear the previous round first'
+                                  : 'Locked — awaiting HR to schedule this interview round')
+                              : null}
                           {state === 'available' && round.key === 'exam' && 'Ready — take your exam within the window'}
                           {state === 'available' && round.key !== 'exam' && 'Slots available — book your slot'}
                           {state === 'booked' && hasPendingReschedule(round.key) && 'Reschedule request awaiting admin approval'}
@@ -2577,17 +2624,21 @@ export default function CandidatePortalPage() {
                                   ? 'success'
                                   : (roundStates.exam === 'failed' && examPillText === 'Scheduled') || examPillText === 'Not Cleared' || examPillText === 'Unattempted'
                                     ? 'destructive'
-                                    : 'default'
+                                    : roundStates.exam === 'locked' || examPillText === 'Locked' || examPillText === 'Awaiting Evaluation'
+                                      ? 'secondary'
+                                      : 'default'
                                 : state === 'passed' ? 'success' : state === 'failed' || state === 'disqualified' ? 'destructive' : state === 'locked' || state === 'pending' || hasPendingReschedule(round.key) ? 'secondary' : 'default'
                             }
                             className="whitespace-nowrap"
                           >
                             {round.key === 'exam'
-                              ? roundStates.exam === 'passed' && examPillText === 'Scheduled'
-                                ? 'Cleared'
-                                : roundStates.exam === 'failed' && examPillText === 'Scheduled'
-                                  ? 'Not Cleared'
-                                  : examPillText
+                              ? roundStates.exam === 'locked'
+                                ? 'Locked'
+                                : roundStates.exam === 'passed' && examPillText === 'Scheduled'
+                                  ? 'Cleared'
+                                  : roundStates.exam === 'failed' && examPillText === 'Scheduled'
+                                    ? 'Not Cleared'
+                                    : examPillText
                               : state === 'passed' ? 'Cleared' : state === 'failed' ? (isRoundMissed(round.key as 'technical' | 'hr') ? 'Missed' : 'Failed') : state === 'disqualified' ? 'Disqualified' : state === 'locked' ? 'Locked' : hasPendingReschedule(round.key) ? 'Awaiting Evaluation' : state === 'booked' ? 'Booked' : state === 'pending' ? (roundAwaitingEval ? 'Awaiting Evaluation' : 'Awaiting Slots') : 'Available'}
                           </Badge>
                         )}
@@ -2603,14 +2654,14 @@ export default function CandidatePortalPage() {
                       </div>
                     )}
 
-                    {state !== 'disqualified' && round.key === 'exam' && (
+                    {state !== 'disqualified' && state !== 'locked' && round.key === 'exam' && (
                       <ExamRound
                         roundNumber={idx + 1}
                         roundState={state}
                         candidate={candidate}
                         job={job}
                         interviews={interviews}
-                        calculatedExamPercentage={candidate?.exam_score != null ? calculatedExamPercentage : null}
+                        calculatedExamPercentage={candidate?.exam_score != null ? scorePercentage : null}
                         passPercentage={passPercentage}
                         showFeedback={showExamFeedback}
                         onToggleFeedback={() => setShowExamFeedback((v) => !v)}
@@ -3147,11 +3198,11 @@ export default function CandidatePortalPage() {
                   Pre-Offer Document Verification (Locked)
                 </div>
                 <p className="text-slate-500 mt-0.5">
-                  {isFaceToFace
-                    ? 'Document upload will automatically unlock once your Face-to-Face interview round is held and cleared.'
-                    : isExperienced
-                      ? 'Document upload will automatically unlock after clearing both Technical and HR interview rounds.'
-                      : 'Document upload will automatically unlock after clearing all 3 evaluation rounds (Screening / Online Exam, Technical Interview, and HR Interview).'}
+                  {allRoundsPassed
+                    ? 'All interview rounds are cleared. Document upload will unlock once HR sends you a Document Collection request.'
+                    : isFaceToFace
+                      ? 'Document upload will unlock once your Face-to-Face interview is cleared and HR requests your documents.'
+                      : 'Document upload will unlock once your evaluation rounds are cleared and HR sends a Document Collection request.'}
                 </p>
               </div>
             </CardContent>

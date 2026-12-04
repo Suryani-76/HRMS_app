@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T11:40:57.944Z",
+  "testedAt": "2026-12-04T11:43:09.328Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+235ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 17:11:02 +0530 ",
+    "[+119ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 17:13:13 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,22 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 235,
-  "totalTimeMs": 386,
+  "connectionTimeMs": 119,
+  "totalTimeMs": 252,
   "recentAuditLogs": [
+    {
+      "id": "8e907a72-7542-4d8d-af7d-c627b4ba84b1",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-7H6L5B",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T11:42:31.501Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (SAP Ariba SLP Techno-Functional Consultant)"
+      },
+      "created_at": "2026-12-04T11:42:36.317179+00:00"
+    },
     {
       "id": "3ee0551e-daec-4ad1-bf24-c7a661b5c012",
       "action": "EMAIL_SENT",
@@ -156,19 +169,6 @@
         "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
       "created_at": "2026-12-03T15:35:03.668031+00:00"
-    },
-    {
-      "id": "17eb8619-be5e-4d18-b5f9-d3b07c6fd51f",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "satishkumarnaraboyina@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-HK9HCM",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T14:49:01.405Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (DevOps engineer)"
-      },
-      "created_at": "2026-12-03T14:49:01.87197+00:00"
     }
   ]
 }

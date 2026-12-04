@@ -1289,29 +1289,33 @@ function CandidatesTab() {
       })
 
       const job = jobs.find((j) => j.id === jobId)
-      if (directDocsMode) {
-        await sendDocsRequiredAlertEmail({
-          candidateName: name.trim(),
-          candidateEmail: email.trim(),
-          jobTitle: job?.title || 'Open Position',
-          referenceId: refId,
-        })
-      } else {
-        await sendCandidateApplicationEmail({
-          candidateName: name.trim(),
-          candidateEmail: email.trim(),
-          jobTitle: job?.title || 'Open Position',
-          referenceId: refId,
-          dateOfBirth: birthDate,
-          candidatePortalUrl: getEffectivePortalUrl(),
-        })
-      }
+      const mailRes = directDocsMode
+        ? await sendDocsRequiredAlertEmail({
+            candidateName: name.trim(),
+            candidateEmail: email.trim(),
+            jobTitle: job?.title || 'Open Position',
+            referenceId: refId,
+          })
+        : await sendCandidateApplicationEmail({
+            candidateName: name.trim(),
+            candidateEmail: email.trim(),
+            jobTitle: job?.title || 'Open Position',
+            referenceId: refId,
+            dateOfBirth: birthDate,
+            candidatePortalUrl: getEffectivePortalUrl(),
+          })
 
-      toast.success(
-        directDocsMode
-          ? `Candidate added on Direct Document Collection Track! Document upload request email sent to ${email} (Portal ID: ${refId} | Password: ${birthDate})`
-          : `Candidate added! Confirmation email sent to ${email} (Portal ID: ${refId} | Password (DOB): ${birthDate})`
-      )
+      if (mailRes?.success) {
+        toast.success(
+          directDocsMode
+            ? `Candidate added on Direct Document Collection Track! Document upload request email sent to ${email} (Portal ID: ${refId} | Password: ${birthDate})`
+            : `Candidate added! Confirmation email sent to ${email} (Portal ID: ${refId} | Password (DOB): ${birthDate})`
+        )
+      } else {
+        toast.warning(
+          `Candidate added (Portal ID: ${refId} | Password: ${birthDate}), email notice: ${mailRes?.message || 'Check SMTP delivery'}`
+        )
+      }
     } catch (err: any) {
       console.error('Candidate addition error:', err)
       toast.error('Failed to add candidate: ' + (err?.message || 'Unknown error'))
@@ -1586,7 +1590,10 @@ function CandidatesTab() {
                                     try {
                                       if (c.email) {
                                         const refId = (c as any).reference_id || (c as any).temp_id || c.id.slice(0, 8).toUpperCase()
-                                        const jobTitle = c.job_opening?.title || 'Position'
+                                        const jobTitle =
+                                          c.job_opening?.title ||
+                                          jobs.find((j) => j.id === c.job_opening_id)?.title ||
+                                          'Open Position'
                                         const res = await sendCandidateStatusAlertEmail({
                                           candidateName: c.name,
                                           candidateEmail: c.email,
@@ -1596,7 +1603,11 @@ function CandidatesTab() {
                                           status: v,
                                         })
                                         if (res.success) {
-                                          toast.success(`Status update email sent to ${c.email}`)
+                                          toast.success(
+                                            v === 'Shortlisted'
+                                              ? `Shortlisted email sent to ${c.email}`
+                                              : `Status update email sent to ${c.email}`
+                                          )
                                         } else {
                                           toast.warning(`Status email notice: ${res.message}`)
                                         }
@@ -1960,14 +1971,13 @@ function CandidatesTab() {
                                 ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'
                                 : 'border-rose-300 text-rose-700 hover:bg-rose-50'
                           }`}
-                          onClick={() => {
-                            updateStatus.mutate({ id: c.id, status: opt.value })
-                            setSelectedCandidate({ ...c, status: opt.value })
-                            toast.success(
-                              opt.value === 'Shortlisted'
-                                ? `${c.name} marked Pass (Shortlisted)`
-                                : `${c.name} marked Reject`
-                            )
+                          onClick={async () => {
+                            try {
+                              await updateStatus.mutateAsync({ id: c.id, status: opt.value })
+                              setSelectedCandidate({ ...c, status: opt.value })
+                            } catch (err: any) {
+                              toast.error('Failed to update candidate status: ' + (err?.message || 'Unknown error'))
+                            }
                           }}
                         >
                           {opt.value === 'Shortlisted' ? 'Pass (Shortlist)' : 'Reject'}
@@ -2336,7 +2346,11 @@ function InterviewsTab() {
 
     try {
       const refId = (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase()
-      const jobTitle = iv.job_opening?.title || 'Selected Position'
+      const matchedCand = candidates.find((c) => c.id === iv.candidate_id)
+      const jobTitle =
+        iv.job_opening?.title ||
+        jobs.find((j) => j.id === (iv.job_opening_id || matchedCand?.job_opening_id))?.title ||
+        'Selected Position'
       const rLower = (iv.round || '').toLowerCase()
       const isF2fIv = isFaceToFaceRoundOrMode(iv.mode, iv.round)
 

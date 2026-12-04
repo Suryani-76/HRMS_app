@@ -493,7 +493,21 @@ export function useCreateCandidate() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
     mutationFn: api.createCandidate,
-    onSuccess: () => { invalidate([queryKeys.candidates]); toast.success('Candidate added') },
+    onSuccess: (data, vars) => {
+      invalidate([queryKeys.candidates])
+      if (vars?.skipEmail) {
+        toast.success('Candidate added')
+        return
+      }
+      const mail = (data as any)?.emailResult
+      if (mail && !mail.success) {
+        toast.warning(`Candidate added, email notice: ${mail.message}`)
+      } else if (mail?.success) {
+        toast.success('Candidate added & credentials email sent')
+      } else {
+        toast.success('Candidate added')
+      }
+    },
     onError: toastError,
   })
 }
@@ -502,7 +516,22 @@ export function useUpdateCandidateStatus() {
   return useMutation({
     mutationFn: ({ id, status, notes, skipEmail }: { id: string; status: string; notes?: string; skipEmail?: boolean }) =>
       api.updateCandidateStatus(id, status, notes, skipEmail),
-    onSuccess: () => { invalidate([queryKeys.candidates, queryKeys.employees, queryKeys.dashboardStats]); toast.success('Candidate updated') },
+    onSuccess: (data, vars) => {
+      invalidate([queryKeys.candidates, queryKeys.employees, queryKeys.dashboardStats])
+      if (vars?.skipEmail) {
+        toast.success('Candidate updated')
+        return
+      }
+      const mail = (data as any)?.emailResult
+      const label = vars.status === 'Shortlisted' ? 'Candidate Shortlisted' : 'Candidate updated'
+      if (mail && !mail.success) {
+        toast.warning(`${label}, email notice: ${mail.message}`)
+      } else if (mail?.success) {
+        toast.success(`${label} & notification email sent`)
+      } else {
+        toast.success(label)
+      }
+    },
     onError: toastError,
   })
 }

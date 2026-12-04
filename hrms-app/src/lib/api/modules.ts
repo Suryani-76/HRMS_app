@@ -15,6 +15,24 @@ import {
 
 export type EmailDispatchResult = { success: boolean; message: string }
 
+async function resolveJobTitleFromRelation(
+  relJobRaw: unknown,
+  jobOpeningId?: string | null
+): Promise<string> {
+  const relJob = Array.isArray(relJobRaw) ? relJobRaw[0] : relJobRaw
+  const joinedTitle = (relJob as { title?: string } | null | undefined)?.title
+  if (joinedTitle) return joinedTitle
+  if (jobOpeningId) {
+    const { data: jobRow } = await supabase
+      .from('job_openings')
+      .select('title')
+      .eq('id', jobOpeningId)
+      .maybeSingle()
+    if (jobRow?.title) return jobRow.title
+  }
+  return 'Open Position'
+}
+
 async function resolveCandidateContact(candidateId: string, preferredJobOpeningId?: string | null) {
   const { data: cand } = await supabase
     .from('candidates')
@@ -24,27 +42,15 @@ async function resolveCandidateContact(candidateId: string, preferredJobOpeningI
 
   if (!cand) return null
 
-  const relJob = Array.isArray((cand as any).job_opening)
-    ? (cand as any).job_opening[0]
-    : (cand as any).job_opening
-  let jobTitle = relJob?.title || ''
-
   const effectiveJobId = preferredJobOpeningId || (cand as any).job_opening_id
-  if (!jobTitle && effectiveJobId) {
-    const { data: jobRow } = await supabase
-      .from('job_openings')
-      .select('title')
-      .eq('id', effectiveJobId)
-      .maybeSingle()
-    jobTitle = jobRow?.title || ''
-  }
+  const jobTitle = await resolveJobTitleFromRelation((cand as any).job_opening, effectiveJobId)
 
   return {
     name: (cand as any).name || 'Candidate',
     email: ((cand as any).email || '').trim(),
     referenceId: (cand as any).reference_id || (cand as any).temp_id || candidateId.slice(0, 8).toUpperCase(),
     dateOfBirth: (cand as any).date_of_birth || undefined,
-    jobTitle: jobTitle || 'Open Position',
+    jobTitle,
   }
 }
 
@@ -57,7 +63,18 @@ async function dispatchCandidateStageMail(params: {
   jobTitle: string
   feedback?: string
 }): Promise<EmailDispatchResult> {
-  const sLower = (params.statusOrStage || '').toLowerCase()
+  const sLower = (params.statusOrStage || '').trim().toLowerCase()
+  if (sLower === 'pass' || sLower.startsWith('pass (')) {
+    return sendCandidateStatusAlertEmail({
+      candidateName: params.candidateName,
+      candidateEmail: params.candidateEmail,
+      jobTitle: params.jobTitle,
+      referenceId: params.referenceId,
+      dateOfBirth: params.dateOfBirth,
+      status: 'Shortlisted',
+      feedback: params.feedback,
+    })
+  }
   if (sLower === 'document collection' || sLower.includes('collect doc')) {
     return sendDocsRequiredAlertEmail({
       candidateName: params.candidateName,
@@ -476,25 +493,34 @@ export async function createCandidate(input: {
   if (error) throw error
 
   // Dispatch application credentials email to the candidate unless handled by caller
+  let emailResult: EmailDispatchResult | undefined
   if (!skipEmail) {
     try {
       if (data?.email) {
-        const relJob = Array.isArray((data as any).job_opening) ? (data as any).job_opening[0] : (data as any).job_opening
-        const jobTitle = relJob?.title || 'Open Position'
-        await sendCandidateApplicationEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          jobTitle,
-          referenceId: refId,
-          dateOfBirth: dobVal,
-        })
+        const jobTitle = await resolveJobTitleFromRelation((data as any).job_opening, (data as any).job_opening_id || candInput.job_opening_id)
+        const isDirectDocs = (data.status || '').toLowerCase() === 'document collection'
+        emailResult = isDirectDocs
+          ? await sendDocsRequiredAlertEmail({
+              candidateName: data.name,
+              candidateEmail: data.email,
+              jobTitle,
+              referenceId: refId,
+            })
+          : await sendCandidateApplicationEmail({
+              candidateName: data.name,
+              candidateEmail: data.email,
+              jobTitle,
+              referenceId: refId,
+              dateOfBirth: dobVal,
+            })
       }
-    } catch (mailErr) {
+    } catch (mailErr: any) {
       console.warn('Candidate application credentials email error:', mailErr)
+      emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch application credentials email' }
     }
   }
 
-  return data as Candidate
+  return { ...(data as Candidate), emailResult } as Candidate & { emailResult?: EmailDispatchResult }
 }
 
 export async function updateCandidateStatus(
@@ -524,8 +550,7 @@ export async function updateCandidateStatus(
   if (!skipEmail && data?.email) {
     try {
       const refId = data.reference_id || data.temp_id || data.id.slice(0, 8).toUpperCase()
-      const relJob = Array.isArray((data as any).job_opening) ? (data as any).job_opening[0] : (data as any).job_opening
-      const jobTitle = relJob?.title || 'Open Position'
+      const jobTitle = await resolveJobTitleFromRelation((data as any).job_opening, (data as any).job_opening_id)
       emailResult = await dispatchCandidateStageMail({
         statusOrStage: status,
         candidateName: data.name,
@@ -535,8 +560,9 @@ export async function updateCandidateStatus(
         jobTitle,
         feedback: notes || undefined,
       })
-    } catch (emailErr) {
+    } catch (emailErr: any) {
       console.warn('Status change email alert notice:', emailErr)
+      emailResult = { success: false, message: emailErr?.message || 'Failed to dispatch status update email' }
     }
   }
 
@@ -561,8 +587,7 @@ export async function updateCandidateStage(
   if (data?.email) {
     try {
       const refId = data.reference_id || data.temp_id || data.id.slice(0, 8).toUpperCase()
-      const relJob = Array.isArray((data as any).job_opening) ? (data as any).job_opening[0] : (data as any).job_opening
-      const jobTitle = relJob?.title || 'Open Position'
+      const jobTitle = await resolveJobTitleFromRelation((data as any).job_opening, (data as any).job_opening_id)
       emailResult = await dispatchCandidateStageMail({
         statusOrStage: stage,
         candidateName: data.name,
@@ -572,8 +597,9 @@ export async function updateCandidateStage(
         jobTitle,
         feedback: notes || undefined,
       })
-    } catch (err) {
+    } catch (err: any) {
       console.warn('updateCandidateStage email error:', err)
+      emailResult = { success: false, message: err?.message || 'Failed to dispatch stage update email' }
     }
   }
 

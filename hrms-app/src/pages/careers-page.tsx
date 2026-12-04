@@ -246,7 +246,7 @@ export default function CareersPage() {
     } catch {}
 
     // Dispatch confirmation email to candidate with Reference ID and Date of Birth password
-    await sendCandidateApplicationEmail({
+    const emailRes = await sendCandidateApplicationEmail({
       candidateName: trimmedName,
       candidateEmail: trimmedEmail,
       jobTitle: selectedJob.title,
@@ -263,7 +263,11 @@ export default function CareersPage() {
       dob,
     })
 
-    toast.success(`Application submitted! 🎉 Confirmation email sent to ${trimmedEmail}.`, { duration: 8000 })
+    if (emailRes?.success) {
+      toast.success(`Application submitted! 🎉 Confirmation email sent to ${trimmedEmail}.`, { duration: 8000 })
+    } else {
+      toast.warning(`Application submitted (Ref: ${refId}), email notice: ${emailRes?.message || 'Check SMTP delivery'}`, { duration: 8000 })
+    }
     closeApplyDialog()
     setName('')
     setEmail('')

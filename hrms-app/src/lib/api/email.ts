@@ -734,10 +734,15 @@ export interface CandidateStatusAlertPayload {
   portalUrl?: string
 }
 
+function isShortlistedStatus(status?: string | null): boolean {
+  const norm = (status || '').trim().toLowerCase()
+  return norm.includes('shortlist') || norm === 'pass' || norm.startsWith('pass (')
+}
+
 export function generateCandidateStatusAlertHtml(payload: CandidateStatusAlertPayload): string {
   const portalUrl = getEffectivePortalUrl(payload.portalUrl)
   const normStatus = (payload.status || '').toLowerCase()
-  const isShortlisted = normStatus.includes('shortlist')
+  const isShortlisted = isShortlistedStatus(payload.status)
   const isRejected = normStatus.includes('reject') || normStatus.includes('failed')
   const isHired = normStatus.includes('hire')
 
@@ -854,7 +859,7 @@ export function generateCandidateStatusAlertHtml(payload: CandidateStatusAlertPa
 
 export async function sendCandidateStatusAlertEmail(payload: CandidateStatusAlertPayload) {
   const normStatus = (payload.status || '').toLowerCase()
-  const isShortlisted = normStatus.includes('shortlist')
+  const isShortlisted = isShortlistedStatus(payload.status)
   const isRejected = normStatus.includes('reject') || normStatus.includes('failed')
 
   const subject = isShortlisted

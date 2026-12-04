@@ -40,6 +40,7 @@ import {
   isValidAccountNumber,
   isValidPAN,
   isValidUPI,
+  detectBankFromIFSC,
   checkIfscBankMatch,
   validateBankIFSCMatch,
   findDuplicateKycDocument,
@@ -1541,36 +1542,23 @@ export default function BankDetailsPage() {
                         <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3 shrink-0" /> 5th character must be zero ('0'), not '{ifscCode[4]}'.
                         </p>
-                      ) : (() => {
-                        const effectiveSelectedBank = bankName === 'Other' ? customBankName.trim() : bankName
-                        const ifscCheck = ifscCode.length === 11 ? validateBankIFSCMatch(effectiveSelectedBank, ifscCode) : null
-                        if (ifscCheck?.valid) {
-                          return (
-                            <p className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-                              <CheckCircle2 className="h-3 w-3 shrink-0" /> Valid Indian IFSC Code {ifscCheck.detectedBank ? `(${ifscCheck.detectedBank})` : ''}
-                            </p>
-                          )
-                        }
-                        if (ifscCode.length === 11 && ifscCheck && !ifscCheck.valid) {
-                          return (
-                            <p className="text-[11px] text-rose-500 font-medium flex items-center gap-1">
-                              <AlertTriangle className="h-3 w-3 shrink-0" /> {ifscCheck.reason}
-                            </p>
-                          )
-                        }
-                        if (ifscBankMatch.checked && ifscBankMatch.isMatch && ifscBankMatch.expectedPrefix) {
-                          return (
-                            <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
-                              <CheckCircle2 className="h-3 w-3 shrink-0" /> IFSC code "{ifscBankMatch.enteredPrefix}" matches {effectiveBankForMatch} ({Math.max(0, 11 - ifscCode.length)} more characters needed).
-                            </p>
-                          )
-                        }
-                        return (
-                          <p className="text-[11px] text-slate-500 font-medium">
-                            Format: 4-letter bank code + '0' + 6 alphanumeric characters ({Math.max(0, 11 - ifscCode.length)} more needed).
-                          </p>
-                        )
-                      })()}
+                      ) : isValidIFSC(ifscCode) ? (
+                        <p className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
+                          <CheckCircle2 className="h-3 w-3 shrink-0" /> Valid Indian IFSC Code {detectBankFromIFSC(ifscCode) ? `(${detectBankFromIFSC(ifscCode)})` : ''}
+                        </p>
+                      ) : ifscCode.length === 11 ? (
+                        <p className="text-[11px] text-rose-500 font-medium flex items-center gap-1">
+                          <AlertTriangle className="h-3 w-3 shrink-0" /> Invalid IFSC structure (Expected: 4 letters + 0 + 6 alphanumeric characters).
+                        </p>
+                      ) : ifscBankMatch.checked && ifscBankMatch.isMatch && ifscBankMatch.expectedPrefix ? (
+                        <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
+                          <CheckCircle2 className="h-3 w-3 shrink-0" /> IFSC code "{ifscBankMatch.enteredPrefix}" matches {effectiveBankForMatch} ({11 - ifscCode.length} more characters needed).
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 font-medium">
+                          Format: 4-letter bank code + '0' + 6 alphanumeric characters ({11 - ifscCode.length} more needed).
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -2312,16 +2300,7 @@ export default function BankDetailsPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Status:</span>
-                    {(() => {
-                      const isDup = previewDocData?.name
-                        ? findDuplicateKycDocument(previewDocData.name, bankDetailsList, previewDocData.empId).duplicate
-                        : false
-                      return isDup ? (
-                        <span className="font-semibold text-rose-600">Duplicate KYC Document</span>
-                      ) : (
-                        <span className="font-semibold text-emerald-600">Original KYC Document</span>
-                      )
-                    })()}
+                    <span className="font-semibold text-emerald-600">Original KYC Document</span>
                   </div>
                 </div>
               </>

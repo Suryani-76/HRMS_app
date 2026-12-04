@@ -93,21 +93,18 @@ function priorityVariant(p?: string | null): 'destructive' | 'warning' | 'second
   return 'secondary'
 }
 
-function getTaskDepartment(task: Task, employees: Employee[], departments: Array<{ id: string; name: string }> = []): string {
+function getTaskDepartment(task: Task, employees: Employee[], departments: { id: string; name: string }[] = []): string {
   const tDeptId = (task as any).department_id as string | undefined
   if (tDeptId) {
     const matched = departments.find((d) => d.id === tDeptId)
     if (matched?.name) return matched.name.trim()
   }
   if ((task as any).department?.name) return String((task as any).department.name).trim()
-  if ((task as any).department_sector_name) {
-    return String((task as any).department_sector_name).trim()
-  }
-  if (task.department_sector && typeof task.department_sector === 'string') {
-    const raw = task.department_sector.trim()
-    if (raw.startsWith('{')) {
+  if ((task as any).department_sector_name) return String((task as any).department_sector_name).trim()
+  if (task.department_sector) {
+    if (task.department_sector.startsWith('{')) {
       try {
-        const meta = JSON.parse(raw)
+        const meta = JSON.parse(task.department_sector)
         if (meta.deptId) {
           const matched = departments.find((d) => d.id === meta.deptId)
           if (matched?.name) return matched.name.trim()
@@ -115,8 +112,8 @@ function getTaskDepartment(task: Task, employees: Employee[], departments: Array
         if (meta.sector && typeof meta.sector === 'string') return meta.sector.trim()
         if (meta.dept && typeof meta.dept === 'string') return meta.dept.trim()
       } catch {}
-    } else if (raw && !raw.startsWith('Project:') && !raw.startsWith('ok-ind-') && !raw.startsWith('PRJ-')) {
-      return raw
+    } else if (!task.department_sector.startsWith('Project:') && !task.department_sector.startsWith('ok-ind-') && !task.department_sector.startsWith('PRJ-')) {
+      return task.department_sector.trim()
     }
   }
   if (task.assignee?.department?.name) return task.assignee.department.name.trim()
@@ -736,9 +733,7 @@ export default function TasksPage() {
               <SelectContent>
                 <SelectItem value="all">All Departments ({visibleTasks.length})</SelectItem>
                 {departments.map((d) => {
-                  const deptCount = visibleTasks.filter(
-                    (t) => t.department_id === d.id || getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()
-                  ).length
+                  const deptCount = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()).length
                   return (
                     <SelectItem key={d.id} value={d.id}>
                       {d.name.trim()} ({deptCount})
@@ -766,9 +761,7 @@ export default function TasksPage() {
             </button>
             {departments.map((d) => {
               const isSelected = selectedDept === d.id
-              const count = visibleTasks.filter(
-                (t) => t.department_id === d.id || getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()
-              ).length
+              const count = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()).length
               return (
                 <button
                   key={d.id}

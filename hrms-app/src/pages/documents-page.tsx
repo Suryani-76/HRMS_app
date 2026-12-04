@@ -540,7 +540,7 @@ function UploadDialog({
                 setName(e.target.value)
                 if (namePreset && e.target.value !== namePreset) setNamePreset('')
               }}
-              placeholder={isProjectMode ? 'e.g. Sprint 3 Deliverable' : 'e.g. Offer Letter, Resume, ID Proof'}
+              placeholder={isProjectMode ? 'e.g. Sprint 3 Deliverable' : 'e.g. Offer Letter, Salary Sheet, Agreement'}
               required
             />
           </div>
@@ -550,10 +550,10 @@ function UploadDialog({
             <Label>Document Type (File Format)</Label>
             <Select value={docType || '__none__'} onValueChange={(v) => setDocType(v === '__none__' ? '' : v)}>
               <SelectTrigger id="upload-doc-type">
-                <SelectValue placeholder="Select format (PDF, JPG, PNG, Word...)" />
+                <SelectValue placeholder="Select format (Word, Excel, PDF...)" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">— Select file format —</SelectItem>
+                <SelectItem value="__none__">— Select format —</SelectItem>
                 {docTypes.map((t) => (
                   <SelectItem key={t} value={t}>{t}</SelectItem>
                 ))}
@@ -602,18 +602,20 @@ function UploadDialog({
                   if (!name.trim()) {
                     setName(picked.name.replace(/\.[^/.]+$/, ''))
                   }
-                  const fmt = !isProjectMode ? detectDocumentFormatFromFile(picked.name) : null
-                  if (fmt) {
-                    setDocType(fmt)
-                  } else if (!docType) {
-                    const ext = picked.name.split('.').pop()?.toLowerCase() || ''
-                    if (ext === 'doc' || ext === 'docx') setDocType('Word (DOC/DOCX)')
-                    else if (ext === 'xls' || ext === 'xlsx') setDocType('Excel (XLS/XLSX)')
-                    else if (ext === 'pdf') setDocType('PDF')
-                    else if (ext === 'ppt' || ext === 'pptx') setDocType('PowerPoint')
-                    else if (['jpg', 'jpeg'].includes(ext)) setDocType('JPG')
-                    else if (['png', 'webp', 'gif'].includes(ext)) setDocType('PNG')
-                    else if (ext === 'csv' || ext === 'txt') setDocType('Text / CSV')
+                  if (!docType) {
+                    if (isProjectMode) {
+                      const ext = picked.name.split('.').pop()?.toLowerCase() || ''
+                      if (ext === 'doc' || ext === 'docx') setDocType('Word (.doc / .docx)')
+                      else if (ext === 'xls' || ext === 'xlsx') setDocType('Excel (.xls / .xlsx)')
+                      else if (ext === 'pdf') setDocType('PDF (.pdf)')
+                      else if (ext === 'ppt' || ext === 'pptx') setDocType('PowerPoint (.ppt / .pptx)')
+                      else if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) setDocType('Image (.jpg / .png)')
+                      else if (ext === 'csv' || ext === 'txt') setDocType('CSV / Text (.csv / .txt)')
+                      else if (ext === 'zip' || ext === 'rar') setDocType('Archive (.zip)')
+                    } else {
+                      const fmt = detectDocumentFormatFromFile(picked.name)
+                      if (fmt) setDocType(fmt)
+                    }
                   }
                 }
               }}

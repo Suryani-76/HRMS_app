@@ -3884,7 +3884,7 @@ function ExamRound({
                   const wc = countScreeningWords(ansText)
                   const atLimit = wc >= wq.maxWords
                   return (
-                    <div key={wq.id} className="rounded-xl border border-indigo-100 dark:border-indigo-900/50 bg-card p-4 space-y-2.5 shadow-sm">
+                    <div key={wq.id} className="rounded-xl border border-indigo-100 bg-card p-4 space-y-2.5 shadow-sm">
                       <div className="flex items-start justify-between gap-2">
                         <div className="font-semibold text-sm text-foreground leading-snug">
                           <span className="text-indigo-600 dark:text-indigo-400 mr-1.5">Q{wIdx + 1}.</span> {wq.question}
@@ -3896,7 +3896,7 @@ function ExamRound({
                               ? 'border-red-300 bg-red-50 text-red-700'
                               : wc >= 85
                                 ? 'border-amber-300 bg-amber-50 text-amber-700'
-                                : 'text-muted-foreground'
+                                : 'text-slate-600'
                           }`}
                         >
                           {wc} / {wq.maxWords} words

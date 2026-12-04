@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T14:36:45.594Z",
+  "testedAt": "2026-12-04T14:49:12.546Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+293ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 20:06:50 +0530 ",
+    "[+202ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 20:19:17 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,23 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 293,
-  "totalTimeMs": 438,
+  "connectionTimeMs": 202,
+  "totalTimeMs": 330,
   "recentAuditLogs": [
+    {
+      "id": "c4b4af69-b305-450e-bd03-07cc4a5a8eca",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-FFAGT1",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T14:38:54.102Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)",
+        "messageId": "<1796395133379.6e3odfd@oklut.com>"
+      },
+      "created_at": "2026-12-04T14:38:59.022856+00:00"
+    },
     {
       "id": "14d1789b-ac6e-4be9-817d-4bdc737417aa",
       "action": "EMAIL_SENT",
@@ -156,19 +170,6 @@
         "subject": "🔄 Interview Rescheduled: Face-to-Face Interview (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
       },
       "created_at": "2026-12-04T13:09:11.942764+00:00"
-    },
-    {
-      "id": "5cbb6765-e90f-44da-b9b2-39298666deb7",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-SBOUZH",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:06:47.298Z",
-        "subject": "OKLUT Interview Scheduled - Face-to-Face Interview (SAP Ariba SLP Techno-Functional Consultant)"
-      },
-      "created_at": "2026-12-04T13:06:52.114575+00:00"
     }
   ]
 }

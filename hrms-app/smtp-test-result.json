@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T16:16:09.577Z",
+  "testedAt": "2026-12-04T16:19:12.703Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+126ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 21:46:14 +0530 ",
+    "[+150ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 21:49:17 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,37 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 126,
-  "totalTimeMs": 255,
+  "connectionTimeMs": 150,
+  "totalTimeMs": 265,
   "recentAuditLogs": [
+    {
+      "id": "b475a57d-2216-4275-b66c-c07c113d9e6b",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-31UDG1",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T16:17:26.808Z",
+        "subject": "OKLUT - Official Offer Letter Released for SAP Ariba SLP Techno-Functional Consultant",
+        "messageId": "<1796401046041.2qbzwjk@oklut.com>"
+      },
+      "created_at": "2026-12-04T16:17:31.711466+00:00"
+    },
+    {
+      "id": "14fa6ab6-5216-450c-8b00-f7ad8c095130",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-31UDG1",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T16:17:25.343Z",
+        "subject": "OKLUT Recruitment - Documents Approved for SAP Ariba SLP Techno-Functional Consultant",
+        "messageId": "<1796401044608.g4bbpwz@oklut.com>"
+      },
+      "created_at": "2026-12-04T16:17:30.239302+00:00"
+    },
     {
       "id": "c884e8e9-7eb7-4fac-a53f-17208e6efd7d",
       "action": "EMAIL_SENT",
@@ -151,33 +179,6 @@
         "messageId": "<1796400546606.v6t8z3b@oklut.com>"
       },
       "created_at": "2026-12-04T16:09:12.292391+00:00"
-    },
-    {
-      "id": "36158a5d-dcd3-4873-9dcc-160be02fbd84",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "Prasadjagarapu222@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-W7E7B3",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T16:07:38.511Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Data Engineer)"
-      },
-      "created_at": "2026-12-04T16:07:45.773301+00:00"
-    },
-    {
-      "id": "6c35ea28-af90-4794-88a5-4bb75f20e749",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-1LNI6B",
-        "channel": "vite-local-smtp",
-        "sent_at": "2026-12-04T15:59:00.933Z",
-        "subject": "OKLUT - Official Offer Letter Released for Open Position",
-        "messageId": "<1796399940180.xdgxxta@oklut.com>"
-      },
-      "created_at": "2026-12-04T15:59:05.809944+00:00"
     }
   ]
 }

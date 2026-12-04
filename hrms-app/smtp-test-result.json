@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T14:03:38.200Z",
+  "testedAt": "2026-12-04T14:12:30.832Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+127ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 19:33:42 +0530 ",
+    "[+161ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 19:42:35 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,48 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 127,
-  "totalTimeMs": 266,
+  "connectionTimeMs": 161,
+  "totalTimeMs": 287,
   "recentAuditLogs": [
+    {
+      "id": "14d1789b-ac6e-4be9-817d-4bdc737417aa",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-MQ2QIK",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T14:05:17.178Z",
+        "subject": "OKLUT Interview Scheduled - Face-to-Face Interview (Open Position)"
+      },
+      "created_at": "2026-12-04T14:05:22.003272+00:00"
+    },
+    {
+      "id": "f9fcec7f-4da7-4842-9c9e-08188ffd5100",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-MQ2QIK",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T14:03:42.801Z",
+        "subject": "OKLUT Recruitment - Profile Shortlisted for Open Position"
+      },
+      "created_at": "2026-12-04T14:03:47.632062+00:00"
+    },
+    {
+      "id": "d7de2cf4-5d9a-49db-a09f-5278a6058a03",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-MQ2QIK",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T14:03:41.681Z",
+        "subject": "OKLUT Recruitment - Profile Shortlisted for Position"
+      },
+      "created_at": "2026-12-04T14:03:46.770757+00:00"
+    },
     {
       "id": "ad8e6eb6-c8e3-4936-9492-d01403f23e10",
       "action": "EMAIL_SENT",
@@ -130,45 +169,6 @@
         "subject": "OKLUT Interview Scheduled - Face-to-Face Interview (SAP Ariba SLP Techno-Functional Consultant)"
       },
       "created_at": "2026-12-04T13:06:52.114575+00:00"
-    },
-    {
-      "id": "6584a5c2-385b-47ca-9dbb-11d5a967bf80",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-SBOUZH",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:04:04.909Z",
-        "subject": "OKLUT Recruitment - Profile Shortlisted for SAP Ariba SLP Techno-Functional Consultant"
-      },
-      "created_at": "2026-12-04T13:04:09.928468+00:00"
-    },
-    {
-      "id": "ff4da869-365b-471c-99b8-c819ba4f7de4",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-SBOUZH",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:04:00.443Z",
-        "subject": "OKLUT Recruitment - Profile Shortlisted for SAP Ariba SLP Techno-Functional Consultant"
-      },
-      "created_at": "2026-12-04T13:04:06.373167+00:00"
-    },
-    {
-      "id": "747c980d-869a-4ef2-b4bb-71d1524da34f",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-SBOUZH",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:02:33.431Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (SAP Ariba SLP Techno-Functional Consultant)"
-      },
-      "created_at": "2026-12-04T13:02:38.243725+00:00"
     }
   ]
 }

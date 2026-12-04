@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T13:11:14.357Z",
+  "testedAt": "2026-12-04T13:28:42.032Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+119ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 18:41:19 +0530 ",
+    "[+239ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 18:58:46 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,48 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 119,
-  "totalTimeMs": 249,
+  "connectionTimeMs": 239,
+  "totalTimeMs": 463,
   "recentAuditLogs": [
+    {
+      "id": "72dc52b3-7d54-4ebf-b83e-1f55bba8df83",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-IJ8TD4",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T13:15:15.080Z",
+        "subject": "OKLUT Interview Scheduled - Face-to-Face Interview (Open Position)"
+      },
+      "created_at": "2026-12-04T13:15:19.89393+00:00"
+    },
+    {
+      "id": "3e7acb9c-a209-414b-b06e-3e121f22543c",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-IJ8TD4",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T13:11:49.300Z",
+        "subject": "OKLUT Recruitment - Profile Shortlisted for Open Position"
+      },
+      "created_at": "2026-12-04T13:11:54.106845+00:00"
+    },
+    {
+      "id": "2114c801-008c-46cf-bef7-a2e4c9266db9",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-IJ8TD4",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T13:11:48.222Z",
+        "subject": "OKLUT Recruitment - Profile Shortlisted for Position"
+      },
+      "created_at": "2026-12-04T13:11:53.050961+00:00"
+    },
     {
       "id": "f1e37bb1-76cd-48aa-9eb5-300e0fce8c35",
       "action": "EMAIL_SENT",
@@ -130,45 +169,6 @@
         "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)"
       },
       "created_at": "2026-12-04T13:00:37.418234+00:00"
-    },
-    {
-      "id": "faf2b0f8-f661-4389-9509-69bb094ab64c",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-IJ8TD4",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:00:32.584Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)"
-      },
-      "created_at": "2026-12-04T13:00:37.404786+00:00"
-    },
-    {
-      "id": "60b5765c-ffa4-45dc-9168-0aa947e23dbd",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-814X86",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T12:55:28.942Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)"
-      },
-      "created_at": "2026-12-04T12:55:33.773889+00:00"
-    },
-    {
-      "id": "62e0318d-770d-43a4-a598-17b32099c3e7",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-814X86",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T12:55:28.946Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)"
-      },
-      "created_at": "2026-12-04T12:55:33.772472+00:00"
     }
   ]
 }

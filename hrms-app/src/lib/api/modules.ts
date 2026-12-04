@@ -10,7 +10,88 @@ import {
   sendDocsRequiredAlertEmail,
   sendDocsApprovedAlertEmail,
   sendOfferLetterReleasedAlertEmail,
+  isFaceToFaceRoundOrMode,
 } from '@/lib/api/email'
+
+export type EmailDispatchResult = { success: boolean; message: string }
+
+async function resolveCandidateContact(candidateId: string, preferredJobOpeningId?: string | null) {
+  const { data: cand } = await supabase
+    .from('candidates')
+    .select('name, email, reference_id, temp_id, date_of_birth, job_opening_id, job_opening:job_openings(title)')
+    .eq('id', candidateId)
+    .maybeSingle()
+
+  if (!cand) return null
+
+  const relJob = Array.isArray((cand as any).job_opening)
+    ? (cand as any).job_opening[0]
+    : (cand as any).job_opening
+  let jobTitle = relJob?.title || ''
+
+  const effectiveJobId = preferredJobOpeningId || (cand as any).job_opening_id
+  if (!jobTitle && effectiveJobId) {
+    const { data: jobRow } = await supabase
+      .from('job_openings')
+      .select('title')
+      .eq('id', effectiveJobId)
+      .maybeSingle()
+    jobTitle = jobRow?.title || ''
+  }
+
+  return {
+    name: (cand as any).name || 'Candidate',
+    email: ((cand as any).email || '').trim(),
+    referenceId: (cand as any).reference_id || (cand as any).temp_id || candidateId.slice(0, 8).toUpperCase(),
+    dateOfBirth: (cand as any).date_of_birth || undefined,
+    jobTitle: jobTitle || 'Open Position',
+  }
+}
+
+async function dispatchCandidateStageMail(params: {
+  statusOrStage: string
+  candidateName: string
+  candidateEmail: string
+  referenceId: string
+  dateOfBirth?: string
+  jobTitle: string
+  feedback?: string
+}): Promise<EmailDispatchResult> {
+  const sLower = (params.statusOrStage || '').toLowerCase()
+  if (sLower === 'document collection' || sLower.includes('collect doc')) {
+    return sendDocsRequiredAlertEmail({
+      candidateName: params.candidateName,
+      candidateEmail: params.candidateEmail,
+      referenceId: params.referenceId,
+      jobTitle: params.jobTitle,
+    })
+  }
+  if (sLower === 'documents verified' || sLower.includes('docs verified') || sLower.includes('docs approved')) {
+    return sendDocsApprovedAlertEmail({
+      candidateName: params.candidateName,
+      candidateEmail: params.candidateEmail,
+      referenceId: params.referenceId,
+      jobTitle: params.jobTitle,
+    })
+  }
+  if (sLower.includes('offer sent') || sLower.includes('offered')) {
+    return sendOfferLetterReleasedAlertEmail({
+      candidateName: params.candidateName,
+      candidateEmail: params.candidateEmail,
+      referenceId: params.referenceId,
+      jobTitle: params.jobTitle,
+    })
+  }
+  return sendCandidateStatusAlertEmail({
+    candidateName: params.candidateName,
+    candidateEmail: params.candidateEmail,
+    jobTitle: params.jobTitle,
+    referenceId: params.referenceId,
+    dateOfBirth: params.dateOfBirth,
+    status: params.statusOrStage,
+    feedback: params.feedback,
+  })
+}
 
 // ---------- Performance ----------
 export async function fetchPerformanceGoals(employeeId?: string) {
@@ -411,7 +492,12 @@ export async function createCandidate(input: {
   return data as Candidate
 }
 
-export async function updateCandidateStatus(id: string, status: string, notes?: string, skipEmail = false): Promise<Candidate> {
+export async function updateCandidateStatus(
+  id: string,
+  status: string,
+  notes?: string,
+  skipEmail = false
+): Promise<Candidate & { emailResult?: EmailDispatchResult }> {
   const payload: Record<string, unknown> = {
     status,
     stage: status,
@@ -429,56 +515,35 @@ export async function updateCandidateStatus(id: string, status: string, notes?: 
     .single()
   if (error) throw error
 
-  // Forward email alert to candidate based on the specific stage update
-  if (!skipEmail) {
+  let emailResult: EmailDispatchResult | undefined
+  if (!skipEmail && data?.email) {
     try {
-      if (data?.email) {
-        const refId = data.reference_id || data.temp_id || data.id.slice(0, 8).toUpperCase()
-        const jobTitle = (data.job_opening as any)?.title || 'Open Position'
-        const sLower = (status || '').toLowerCase()
-
-        if (sLower === 'document collection' || sLower.includes('collect doc')) {
-          sendDocsRequiredAlertEmail({
-            candidateName: data.name,
-            candidateEmail: data.email,
-            referenceId: refId,
-            jobTitle,
-          }).catch((e) => console.warn('Docs required email notice:', e))
-        } else if (sLower === 'documents verified' || sLower.includes('docs verified') || sLower.includes('docs approved')) {
-          sendDocsApprovedAlertEmail({
-            candidateName: data.name,
-            candidateEmail: data.email,
-            referenceId: refId,
-            jobTitle,
-          }).catch((e) => console.warn('Docs approved email notice:', e))
-        } else if (sLower.includes('offer sent') || sLower.includes('offered')) {
-          sendOfferLetterReleasedAlertEmail({
-            candidateName: data.name,
-            candidateEmail: data.email,
-            referenceId: refId,
-            jobTitle,
-          }).catch((e) => console.warn('Offer letter released email notice:', e))
-        } else {
-          sendCandidateStatusAlertEmail({
-            candidateName: data.name,
-            candidateEmail: data.email,
-            jobTitle,
-            referenceId: refId,
-            dateOfBirth: data.date_of_birth,
-            status,
-            feedback: notes || undefined,
-          }).catch((e) => console.warn('Candidate status email dispatch notice:', e))
-        }
-      }
+      const refId = data.reference_id || data.temp_id || data.id.slice(0, 8).toUpperCase()
+      const relJob = Array.isArray((data as any).job_opening) ? (data as any).job_opening[0] : (data as any).job_opening
+      const jobTitle = relJob?.title || 'Open Position'
+      emailResult = await dispatchCandidateStageMail({
+        statusOrStage: status,
+        candidateName: data.name,
+        candidateEmail: data.email,
+        referenceId: refId,
+        dateOfBirth: data.date_of_birth || undefined,
+        jobTitle,
+        feedback: notes || undefined,
+      })
     } catch (emailErr) {
       console.warn('Status change email alert notice:', emailErr)
     }
   }
 
-  return data as Candidate
+  return { ...(data as Candidate), emailResult }
 }
 
-export async function updateCandidateStage(id: string, stage: string, rating?: number, notes?: string) {
+export async function updateCandidateStage(
+  id: string,
+  stage: string,
+  rating?: number,
+  notes?: string
+): Promise<Candidate & { emailResult?: EmailDispatchResult }> {
   const { data, error } = await supabase
     .from('candidates')
     .update({ stage, status: stage, rating: rating ?? null, notes: notes ?? null, updated_at: new Date().toISOString() })
@@ -487,50 +552,27 @@ export async function updateCandidateStage(id: string, stage: string, rating?: n
     .single()
   if (error) throw error
 
-  try {
-    if (data?.email) {
+  let emailResult: EmailDispatchResult | undefined
+  if (data?.email) {
+    try {
       const refId = data.reference_id || data.temp_id || data.id.slice(0, 8).toUpperCase()
-      const jobTitle = (data.job_opening as any)?.title || 'Open Position'
-      const sLower = (stage || '').toLowerCase()
-
-      if (sLower === 'document collection' || sLower.includes('collect doc')) {
-        sendDocsRequiredAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          referenceId: refId,
-          jobTitle,
-        }).catch((e) => console.warn('Docs required email notice:', e))
-      } else if (sLower === 'documents verified' || sLower.includes('docs verified') || sLower.includes('docs approved')) {
-        sendDocsApprovedAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          referenceId: refId,
-          jobTitle,
-        }).catch((e) => console.warn('Docs approved email notice:', e))
-      } else if (sLower.includes('offer sent') || sLower.includes('offered')) {
-        sendOfferLetterReleasedAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          referenceId: refId,
-          jobTitle,
-        }).catch((e) => console.warn('Offer letter released email notice:', e))
-      } else {
-        sendCandidateStatusAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          jobTitle,
-          referenceId: refId,
-          dateOfBirth: data.date_of_birth,
-          status: stage,
-          feedback: notes || undefined,
-        }).catch((e) => console.warn('Stage change email alert notice:', e))
-      }
+      const relJob = Array.isArray((data as any).job_opening) ? (data as any).job_opening[0] : (data as any).job_opening
+      const jobTitle = relJob?.title || 'Open Position'
+      emailResult = await dispatchCandidateStageMail({
+        statusOrStage: stage,
+        candidateName: data.name,
+        candidateEmail: data.email,
+        referenceId: refId,
+        dateOfBirth: data.date_of_birth || undefined,
+        jobTitle,
+        feedback: notes || undefined,
+      })
+    } catch (err) {
+      console.warn('updateCandidateStage email error:', err)
     }
-  } catch (err) {
-    console.warn('updateCandidateStage email error:', err)
   }
 
-  return data as Candidate
+  return { ...(data as Candidate), emailResult }
 }
 
 export async function deleteCandidate(id: string) {
@@ -584,23 +626,33 @@ export async function createInterview(input: {
   meeting_link?: string
   exam_link?: string
   screening_duration_mins?: number
-}) {
-  const { screening_duration_mins, ...dbInsertInput } = input
+  direct_docs?: boolean
+  skipEmail?: boolean
+}): Promise<Interview & { emailResult?: EmailDispatchResult }> {
+  const { screening_duration_mins, direct_docs, skipEmail, ...dbInsertInput } = input
   const { data, error } = await supabase.from('interviews').insert(dbInsertInput).select().single()
   if (error) throw error
 
+  const roundLower = (input.round || '').toLowerCase()
+  const isF2f = isFaceToFaceRoundOrMode(input.mode, input.round)
+  const isScreening = !isF2f && (roundLower.includes('screen') || roundLower.includes('exam') || roundLower.includes('round 1'))
+  const isHrRound = !isF2f && roundLower.includes('hr')
+
   // Sync candidate record so Candidate Portal displays the scheduled interview & meeting link immediately
   try {
-    const roundLower = (input.round || '').toLowerCase()
-    const modeLower = (input.mode || '').toLowerCase()
-    const isF2f = modeLower.includes('face') || modeLower === 'face_to_face' || roundLower.includes('face') || roundLower.includes('in-person')
-    const isScreening = roundLower.includes('screen') || roundLower.includes('exam') || roundLower.includes('round 1')
-    const isHrRound = roundLower.includes('hr')
-
     const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     }
-    if (isF2f) {
+    if (direct_docs) {
+      const existingNotes = (await supabase.from('candidates').select('notes').eq('id', input.candidate_id).maybeSingle())?.data?.notes || ''
+      let newNotes = existingNotes
+      if (isF2f && !newNotes.includes('[FACE_TO_FACE: true]')) newNotes = `${newNotes}\n[FACE_TO_FACE: true]`.trim()
+      if (!newNotes.includes('[DIRECT_DOCS: true]')) newNotes = `${newNotes}\n[DIRECT_DOCS: true]`.trim()
+      if (!newNotes.includes('[DOCS_REQUESTED: true]')) newNotes = `${newNotes}\n[DOCS_REQUESTED: true]`.trim()
+      updatePayload.status = 'Document Collection'
+      updatePayload.stage = 'Document Collection'
+      updatePayload.notes = newNotes
+    } else if (isF2f) {
       updatePayload.status = 'Face-to-Face Scheduled'
       updatePayload.stage = 'Face-to-Face Scheduled'
       const existingNotes = (await supabase.from('candidates').select('notes').eq('id', input.candidate_id).maybeSingle())?.data?.notes || ''
@@ -626,32 +678,48 @@ export async function createInterview(input: {
       updatePayload.stage = 'Interview Scheduled'
     }
     await supabase.from('candidates').update(updatePayload).eq('id', input.candidate_id)
-
-    // Queue and dispatch email invitation
-    const { data: cand } = await supabase
-      .from('candidates')
-      .select('name, email, reference_id, date_of_birth, job_opening:job_openings(title)')
-      .eq('id', input.candidate_id)
-      .maybeSingle()
-
-    if (cand?.email) {
-      sendInterviewScheduledAlertEmail({
-        candidateName: cand.name,
-        candidateEmail: cand.email,
-        referenceId: cand.reference_id || input.candidate_id.slice(0, 8).toUpperCase(),
-        dateOfBirth: cand.date_of_birth,
-        jobTitle: (cand.job_opening as any)?.title || 'Open Position',
-        roundName: input.round || (isF2f ? 'Face-to-Face Interview' : 'Technical'),
-        scheduledAt: input.scheduled_at,
-        mode: input.mode || 'online',
-        meetingLink: input.meeting_link || input.exam_link || undefined,
-      }).catch((e) => console.warn('Interview scheduled email notice:', e))
-    }
   } catch (syncErr) {
     console.warn('Candidate interview sync notice:', syncErr)
   }
 
-  return data as Interview
+  // Queue and await email invitation independently so candidate sync errors never drop emails
+  let emailResult: EmailDispatchResult | undefined
+  if (!skipEmail) {
+    try {
+      const cand = await resolveCandidateContact(input.candidate_id, input.job_opening_id)
+      if (cand?.email) {
+        emailResult = await sendInterviewScheduledAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: cand.referenceId,
+          dateOfBirth: cand.dateOfBirth,
+          jobTitle: cand.jobTitle,
+          roundName: input.round || (isF2f ? 'Face-to-Face Interview' : 'Technical'),
+          scheduledAt: input.scheduled_at,
+          mode: input.mode || (isF2f ? 'face_to_face' : 'online'),
+          meetingLink: input.meeting_link || input.exam_link || undefined,
+          directDocs: Boolean(direct_docs),
+        })
+
+        if (direct_docs) {
+          const docsMailRes = await sendDocsRequiredAlertEmail({
+            candidateName: cand.name,
+            candidateEmail: cand.email,
+            referenceId: cand.referenceId,
+            jobTitle: cand.jobTitle,
+          })
+          if (!docsMailRes.success) {
+            emailResult = docsMailRes
+          }
+        }
+      }
+    } catch (mailErr: any) {
+      console.warn('Interview scheduled email notice:', mailErr)
+      emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch scheduled interview email' }
+    }
+  }
+
+  return { ...(data as Interview), emailResult }
 }
 
 export async function updateInterviewStatus(
@@ -766,60 +834,65 @@ export async function updateInterviewStatus(
       candUpdate.stage = candStatus
 
       await supabase.from('candidates').update(candUpdate).eq('id', data.candidate_id)
+    }
+  } catch (syncErr) {
+    console.warn('Candidate status sync notice:', syncErr)
+  }
 
-      // Fetch candidate info and dispatch email alert
-      const { data: cand } = await supabase
-        .from('candidates')
-        .select('name, email, reference_id, date_of_birth, job_opening:job_openings(title)')
-        .eq('id', data.candidate_id)
-        .maybeSingle()
+  let emailResult: EmailDispatchResult | undefined
+  if (!skipEmail && data?.candidate_id) {
+    try {
+      const roundLower = (data.round || '').toLowerCase()
+      const statusLower = status.toLowerCase()
+      const isDocCollection = statusLower === 'document collection' || statusLower.includes('document')
+      const isPassed = statusLower === 'passed' || statusLower === 'completed' || isDocCollection
+      const isFailed = statusLower === 'failed'
+      const isF2f = isFaceToFaceRoundOrMode(data.mode, data.round)
 
-      if (!skipEmail && cand?.email) {
-        const jobTitle = (cand.job_opening as any)?.title || 'Open Position'
-        const refId = cand.reference_id || data.candidate_id.slice(0, 8).toUpperCase()
-
+      const cand = await resolveCandidateContact(data.candidate_id, data.job_opening_id)
+      if (cand?.email) {
         if (isDocCollection || (isF2f && isPassed)) {
-          sendDocsRequiredAlertEmail({
+          emailResult = await sendDocsRequiredAlertEmail({
             candidateName: cand.name,
             candidateEmail: cand.email,
-            referenceId: refId,
-            jobTitle,
-          }).catch((e) => console.warn('Docs required email notice after status update:', e))
+            referenceId: cand.referenceId,
+            jobTitle: cand.jobTitle,
+          })
         } else if (isPassed) {
-          // ANY non-F2F round passed -> ALWAYS send Stage Cleared email!
           const nextStep = roundLower.includes('screen') || roundLower.includes('exam')
             ? 'Technical Interview Round'
             : roundLower.includes('tech')
             ? 'Face-to-Face Interview Round'
             : 'HR Discussion Round'
 
-          sendRoundClearedAlertEmail({
+          emailResult = await sendRoundClearedAlertEmail({
             candidateName: cand.name,
             candidateEmail: cand.email,
-            referenceId: refId,
-            jobTitle,
+            referenceId: cand.referenceId,
+            jobTitle: cand.jobTitle,
             roundName: data.round || 'Evaluation Round',
             nextStep,
             feedback: combinedFeedback || undefined,
-          }).catch((e) => console.warn('Round cleared email dispatch notice:', e))
+          })
         } else if (isFailed) {
-          sendCandidateStatusAlertEmail({
+          emailResult = await sendCandidateStatusAlertEmail({
             candidateName: cand.name,
             candidateEmail: cand.email,
-            referenceId: refId,
-            dateOfBirth: cand.date_of_birth,
-            jobTitle,
+            referenceId: cand.referenceId,
+            dateOfBirth: cand.dateOfBirth,
+            jobTitle: cand.jobTitle,
             status: 'Rejected',
             feedback: combinedFeedback || undefined,
-          }).catch((e) => console.warn('Interview failed email notice:', e))
+          })
         }
       }
+    } catch (mailErr: any) {
+      console.warn('Interview status email notice:', mailErr)
+      emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch interview status email' }
     }
-  } catch (syncErr) {
-    console.warn('Candidate status sync notice:', syncErr)
   }
 
-  return data as Interview
+  return { ...(data as Interview), emailResult }
 }
 
 export async function rescheduleInterview(input: {
@@ -829,14 +902,14 @@ export async function rescheduleInterview(input: {
   exam_link?: string
   admin_note?: string
   action: 'approve' | 'reschedule' | 'decline'
-}) {
+}): Promise<Interview & { emailResult?: EmailDispatchResult }> {
   const isDecline = input.action === 'decline'
 
   const { data: currentIv } = await supabase
     .from('interviews')
     .select('feedback')
     .eq('id', input.id)
-    .single()
+    .maybeSingle()
 
   const cleanFb = (currentIv?.feedback || '').replace(/\[RESCHEDULE_REQ:[^\]]*\]/g, '').trim()
   const noteTag = input.admin_note ? `[HR Note: ${input.admin_note}]` : ''
@@ -861,20 +934,20 @@ export async function rescheduleInterview(input: {
     .from('interviews')
     .update(updateFields)
     .eq('id', input.id)
-    .select('*, candidate:candidates(name, email, reference_id, phone), job_opening:job_openings(title)')
+    .select('*, candidate:candidates(name, email, reference_id, temp_id, phone), job_opening:job_openings(title)')
     .single()
   if (error) throw error
 
-  // Sync candidate record notes & timestamp
+  // Sync candidate record notes & timestamp independently
   try {
     if (data?.candidate_id) {
-      const { data: candRow } = await supabase.from('candidates').select('notes').eq('id', data.candidate_id).single()
+      const { data: candRow } = await supabase.from('candidates').select('notes').eq('id', data.candidate_id).maybeSingle()
       const noteEntry = isDecline
         ? `[HR Declined Reschedule: ${data.round}]`
         : `[HR Approved Reschedule: ${data.round} to ${input.scheduled_at}]`
       const updatedNotes = candRow?.notes ? `${candRow.notes}\n${noteEntry}` : noteEntry
-      
-      const candPatch: Record<string, unknown> = { 
+
+      const candPatch: Record<string, unknown> = {
         updated_at: new Date().toISOString(),
         notes: updatedNotes,
       }
@@ -884,48 +957,68 @@ export async function rescheduleInterview(input: {
       }
       await supabase.from('candidates').update(candPatch).eq('id', data.candidate_id)
     }
-
-    // Dispatch email alert to candidate
-    const candEmail = (data as any)?.candidate?.email
-    if (candEmail) {
-      const candName = (data as any)?.candidate?.name || 'Candidate'
-      const refId = (data as any)?.candidate?.reference_id || ''
-      const jobTitle = (data as any)?.job_opening?.title || 'Open Position'
-
-      if (!isDecline) {
-        sendInterviewRescheduledAlertEmail({
-          candidateName: candName,
-          candidateEmail: candEmail,
-          referenceId: refId,
-          jobTitle,
-          roundName: data.round || 'Interview',
-          scheduledAt: input.scheduled_at,
-          meetingLink: input.meeting_link || data.meeting_link || undefined,
-          adminNote: input.admin_note || undefined,
-        }).catch((e) => console.warn('Reschedule email dispatch notice:', e))
-      } else {
-        sendCandidateStatusAlertEmail({
-          candidateName: candName,
-          candidateEmail: candEmail,
-          referenceId: refId,
-          jobTitle,
-          status: 'Rejected',
-          reason: input.admin_note || 'Interview reschedule request could not be accommodated.',
-        }).catch((e) => console.warn('Decline email dispatch notice:', e))
-      }
-    }
   } catch (syncErr) {
     console.warn('Candidate reschedule sync error:', syncErr)
   }
 
-  return parseInterviewRecord(data)
+  // Dispatch & await reschedule email alert to candidate reliably
+  let emailResult: EmailDispatchResult | undefined
+  try {
+    const joinedCand = Array.isArray((data as any)?.candidate) ? (data as any).candidate[0] : (data as any)?.candidate
+    const joinedJob = Array.isArray((data as any)?.job_opening) ? (data as any).job_opening[0] : (data as any)?.job_opening
+    let candEmail = (joinedCand?.email || '').trim()
+    let candName = joinedCand?.name || 'Candidate'
+    let refId = joinedCand?.reference_id || joinedCand?.temp_id || ''
+    let jobTitle = joinedJob?.title || ''
+
+    if ((!candEmail || !jobTitle) && data?.candidate_id) {
+      const fallback = await resolveCandidateContact(data.candidate_id, data.job_opening_id)
+      if (fallback) {
+        candEmail = candEmail || fallback.email
+        candName = candName === 'Candidate' ? fallback.name : candName
+        refId = refId || fallback.referenceId
+        jobTitle = jobTitle || fallback.jobTitle
+      }
+    }
+
+    if (candEmail) {
+      if (!isDecline) {
+        emailResult = await sendInterviewRescheduledAlertEmail({
+          candidateName: candName,
+          candidateEmail: candEmail,
+          referenceId: refId,
+          jobTitle: jobTitle || 'Open Position',
+          roundName: data.round || 'Interview',
+          scheduledAt: input.scheduled_at,
+          mode: data.mode || (isFaceToFaceRoundOrMode(data.mode, data.round) ? 'face_to_face' : 'online'),
+          meetingLink: input.meeting_link || data.meeting_link || undefined,
+          adminNote: input.admin_note || undefined,
+          isCandidateRequest: input.action === 'approve',
+        })
+      } else {
+        emailResult = await sendCandidateStatusAlertEmail({
+          candidateName: candName,
+          candidateEmail: candEmail,
+          referenceId: refId,
+          jobTitle: jobTitle || 'Open Position',
+          status: 'Rejected',
+          reason: input.admin_note || 'Interview reschedule request could not be accommodated.',
+        })
+      }
+    }
+  } catch (mailErr: any) {
+    console.warn('Reschedule email dispatch notice:', mailErr)
+    emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch reschedule email' }
+  }
+
+  return { ...parseInterviewRecord(data), emailResult }
 }
 
 export async function fetchOffers(): Promise<Offer[]> {
   try {
     const { data, error } = await supabase
       .from('offers')
-      .select('*, candidate:candidates(name, email, notes), job_opening:job_openings(title)')
+      .select('*, candidate:candidates(id, name, email, reference_id, temp_id, phone, notes), job_opening:job_openings(title)')
       .order('created_at', { ascending: false })
     if (!error && data !== null) {
       return (data as any[]).map((o) => {
@@ -1066,28 +1159,35 @@ export async function createOffer(input: {
 
     await supabase.from('candidates').update({
       status: 'offered',
+      stage: 'Offer Sent',
       notes: updatedNotes,
       updated_at: new Date().toISOString(),
     }).eq('id', input.candidate_id)
+  } catch (candErr) {
+    console.warn('Candidate offer sync notice:', candErr)
+  }
 
-    // Forward offer letter released email alert to candidate
-    const { data: cand } = await supabase
-      .from('candidates')
-      .select('name, email, reference_id, job_opening:job_openings(title)')
-      .eq('id', input.candidate_id)
-      .maybeSingle()
-
+  // Forward & await offer letter released email alert to candidate
+  let emailResult: EmailDispatchResult | undefined
+  try {
+    const cand = await resolveCandidateContact(input.candidate_id, input.job_opening_id)
     if (cand?.email) {
-      sendOfferLetterReleasedAlertEmail({
-        candidateName: cand.name || 'Candidate',
+      const bondMatch = bondText.match(/(\d+)/)
+      const serviceBondYears = bondMatch ? Number(bondMatch[1]) : null
+      emailResult = await sendOfferLetterReleasedAlertEmail({
+        candidateName: cand.name,
         candidateEmail: cand.email,
-        referenceId: cand.reference_id || input.candidate_id.slice(0, 8).toUpperCase(),
-        jobTitle: (cand.job_opening as any)?.title || 'Open Position',
+        referenceId: cand.referenceId,
+        jobTitle: cand.jobTitle,
         salaryOffered: input.salary_offered,
         joiningDate: input.joining_date,
-      }).catch((e) => console.warn('Offer creation email dispatch notice:', e))
+        serviceBondYears,
+      })
     }
-  } catch {}
+  } catch (mailErr: any) {
+    console.warn('Offer creation email dispatch notice:', mailErr)
+    emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch offer letter email' }
+  }
 
   return {
     ...data,
@@ -1098,29 +1198,63 @@ export async function createOffer(input: {
     offer_letter_url: letterMeta,
     pdf_url: input.offer_pdf_url || null,
     terms_conditions: input.terms_conditions || null,
-  } as Offer
+    emailResult,
+  } as Offer & { emailResult?: EmailDispatchResult }
 }
 
-export async function updateOfferStatus(id: string, status: string) {
-  const { data, error } = await supabase.from('offers').update({ status }).eq('id', id).select('*, candidate:candidates(name, email, reference_id, job_opening:job_openings(title))').single()
+export async function updateOfferStatus(
+  id: string,
+  status: string
+): Promise<Offer & { emailResult?: EmailDispatchResult }> {
+  const { data, error } = await supabase
+    .from('offers')
+    .update({ status })
+    .eq('id', id)
+    .select('*, candidate:candidates(name, email, reference_id, temp_id, job_opening:job_openings(title))')
+    .single()
   if (error) throw error
 
-  // If status moved to issued or released, forward alert
-  try {
-    const cand = (data as any)?.candidate
-    if (cand?.email && (status === 'issued' || status === 'released')) {
-      sendOfferLetterReleasedAlertEmail({
-        candidateName: cand.name || 'Candidate',
-        candidateEmail: cand.email,
-        referenceId: cand.reference_id || '',
-        jobTitle: cand.job_opening?.title || 'Open Position',
-        salaryOffered: data.salary_offered,
-        joiningDate: data.joining_date,
-      }).catch((e) => console.warn('Offer status update email notice:', e))
-    }
-  } catch {}
+  let emailResult: EmailDispatchResult | undefined
+  if (status === 'issued' || status === 'released') {
+    try {
+      if (data?.candidate_id) {
+        await supabase
+          .from('candidates')
+          .update({ status: 'offered', stage: 'Offer Sent', updated_at: new Date().toISOString() })
+          .eq('id', data.candidate_id)
+      }
+    } catch {}
 
-  return data as Offer
+    try {
+      const candJoin = Array.isArray((data as any)?.candidate) ? (data as any).candidate[0] : (data as any)?.candidate
+      const cand = candJoin?.email
+        ? {
+            name: candJoin.name || 'Candidate',
+            email: candJoin.email.trim(),
+            referenceId: candJoin.reference_id || candJoin.temp_id || '',
+            jobTitle: candJoin.job_opening?.title || 'Open Position',
+          }
+        : data?.candidate_id
+          ? await resolveCandidateContact(data.candidate_id, data.job_opening_id)
+          : null
+
+      if (cand?.email) {
+        emailResult = await sendOfferLetterReleasedAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: cand.referenceId,
+          jobTitle: cand.jobTitle,
+          salaryOffered: data.salary_offered,
+          joiningDate: data.joining_date,
+        })
+      }
+    } catch (mailErr: any) {
+      console.warn('Offer status update email notice:', mailErr)
+      emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch offer letter email' }
+    }
+  }
+
+  return { ...(data as Offer), emailResult }
 }
 
 // ---------- Audit ----------

@@ -521,7 +521,17 @@ export function useCreateInterview() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
     mutationFn: api.createInterview,
-    onSuccess: () => { invalidate([queryKeys.interviews, queryKeys.candidates]); toast.success('Interview scheduled') },
+    onSuccess: (data) => {
+      invalidate([queryKeys.interviews, queryKeys.candidates])
+      const mail = (data as any)?.emailResult
+      if (mail && !mail.success) {
+        toast.warning(`Interview scheduled, email notice: ${mail.message}`)
+      } else if (mail?.success) {
+        toast.success('Interview scheduled & invitation email sent')
+      } else {
+        toast.success('Interview scheduled')
+      }
+    },
     onError: toastError,
   })
 }
@@ -539,9 +549,18 @@ export function useRescheduleInterview() {
   return useMutation({
     mutationFn: (input: { id: string; scheduled_at: string; meeting_link?: string; exam_link?: string; admin_note?: string; action: 'approve' | 'reschedule' | 'decline' }) =>
       api.rescheduleInterview(input),
-    onSuccess: (_, vars) => {
+    onSuccess: (data, vars) => {
       invalidate([queryKeys.interviews, queryKeys.candidates])
-      toast.success(vars.action === 'decline' ? 'Reschedule request declined' : 'Interview rescheduled & candidate notified')
+      const mail = (data as any)?.emailResult
+      if (vars.action === 'decline') {
+        toast.success(mail?.success ? 'Reschedule declined & email sent' : 'Reschedule request declined')
+      } else if (mail && !mail.success) {
+        toast.warning(`Interview rescheduled, email notice: ${mail.message}`)
+      } else if (mail?.success) {
+        toast.success('Interview rescheduled & email sent to candidate')
+      } else {
+        toast.success('Interview rescheduled')
+      }
     },
     onError: toastError,
   })
@@ -553,7 +572,17 @@ export function useCreateOffer() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
     mutationFn: api.createOffer,
-    onSuccess: () => { invalidate([queryKeys.offers]); toast.success('Offer created') },
+    onSuccess: (data) => {
+      invalidate([queryKeys.offers, queryKeys.candidates])
+      const mail = (data as any)?.emailResult
+      if (mail && !mail.success) {
+        toast.warning(`Offer created, email notice: ${mail.message}`)
+      } else if (mail?.success) {
+        toast.success('Offer issued & offer letter email sent to candidate')
+      } else {
+        toast.success('Offer created')
+      }
+    },
     onError: toastError,
   })
 }
@@ -561,7 +590,17 @@ export function useUpdateOfferStatus() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => api.updateOfferStatus(id, status),
-    onSuccess: () => { invalidate([queryKeys.offers, queryKeys.candidates]); toast.success('Offer updated') },
+    onSuccess: (data, vars) => {
+      invalidate([queryKeys.offers, queryKeys.candidates])
+      const mail = (data as any)?.emailResult
+      if ((vars.status === 'issued' || vars.status === 'released') && mail?.success) {
+        toast.success('Offer updated & offer letter email sent')
+      } else if (mail && !mail.success) {
+        toast.warning(`Offer updated, email notice: ${mail.message}`)
+      } else {
+        toast.success('Offer updated')
+      }
+    },
     onError: toastError,
   })
 }

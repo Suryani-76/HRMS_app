@@ -17,6 +17,8 @@ import {
   generateReferralCode,
   sendDocsRequiredAlertEmail,
   sendDocsApprovedAlertEmail,
+  sendOfferLetterReleasedAlertEmail,
+  isFaceToFaceRoundOrMode,
 } from '@/lib/api/email'
 import {
   CandidateDocumentsAdminViewer,
@@ -2312,11 +2314,76 @@ function InterviewsTab() {
     setFeedbackMetrics(numericEntries.length > 0 ? Object.fromEntries(numericEntries) : defaultMetrics)
   }
 
+  const notifyInterviewOutcomeEmail = async (iv: Interview, nextStatus: string, notes?: string) => {
+    const cand = iv.candidate
+    if (!cand?.email) return
+    const statusLower = nextStatus.toLowerCase()
+    if (!['document collection', 'passed', 'completed', 'failed'].includes(statusLower)) return
+
+    try {
+      const refId = (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase()
+      const jobTitle = iv.job_opening?.title || 'Selected Position'
+      const rLower = (iv.round || '').toLowerCase()
+      const isF2fIv = isFaceToFaceRoundOrMode(iv.mode, iv.round)
+
+      if (statusLower === 'document collection' || (isF2fIv && (statusLower === 'passed' || statusLower === 'completed'))) {
+        const mailRes = await sendDocsRequiredAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: refId,
+          jobTitle,
+        })
+        if (mailRes.success) {
+          toast.success(`Document collection email sent to ${cand.email}`)
+        } else {
+          toast.warning(`Document collection email notice: ${mailRes.message}`)
+        }
+      } else if (statusLower === 'passed' || statusLower === 'completed') {
+        const nextStep = rLower.includes('screen') || rLower.includes('exam')
+          ? 'Technical Interview Round'
+          : isF2fIv
+          ? 'Document Collection & Pre-Offer Verification'
+          : rLower.includes('tech')
+          ? 'Face-to-Face Interview Round'
+          : 'HR Discussion Round'
+        const mailRes = await sendRoundClearedAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: refId,
+          jobTitle,
+          roundName: iv.round || 'Evaluation Round',
+          nextStep,
+          feedback: notes || undefined,
+        })
+        if (mailRes.success) {
+          toast.success(`Stage cleared email sent to ${cand.email}`)
+        } else {
+          toast.info(`Stage cleared email notice: ${mailRes.message}`)
+        }
+      } else if (statusLower === 'failed') {
+        const mailRes = await sendCandidateStatusAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          jobTitle,
+          referenceId: refId,
+          status: 'Rejected',
+          feedback: notes || undefined,
+          reason: notes || `We regret to inform you that you were not shortlisted following the ${iv.round} round.`,
+        })
+        if (mailRes.success) {
+          toast.info(`Status update email sent to ${cand.email}`)
+        }
+      }
+    } catch (mailErr) {
+      console.warn('Interview outcome mail dispatch notice:', mailErr)
+    }
+  }
+
   const saveFeedback = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!feedbackModal) return
     const cand = feedbackModal.candidate
-    const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'failed'].includes(feedbackStatus.toLowerCase())
+    const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'completed', 'failed'].includes(feedbackStatus.toLowerCase())
     await updateStatus.mutateAsync({
       id: feedbackModal.id,
       status: feedbackStatus,
@@ -2326,60 +2393,8 @@ function InterviewsTab() {
       skipEmail: willSendClientEmail,
     })
 
-    // If feedback sets status to document collection or passed, trigger corresponding stage email
-    try {
-      if (cand?.email) {
-        const refId = (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase()
-        const jobTitle = feedbackModal.job_opening?.title || 'Selected Position'
-        const rLower = (feedbackModal.round || '').toLowerCase()
-        const mLower = (feedbackModal.mode || '').toLowerCase()
-        const isF2fModal = rLower.includes('face') || rLower.includes('in-person') || mLower.includes('face') || mLower === 'face_to_face'
-        const nextStep = rLower.includes('screen') || rLower.includes('exam')
-          ? 'Technical Interview Round'
-          : isF2fModal
-          ? 'Document Collection & Pre-Offer Verification'
-          : rLower.includes('tech')
-          ? 'Face-to-Face Interview Round'
-          : 'HR Discussion Round'
-
-        if (feedbackStatus.toLowerCase() === 'document collection' || (isF2fModal && feedbackStatus.toLowerCase() === 'passed')) {
-          const mailRes = await sendDocsRequiredAlertEmail({
-            candidateName: cand.name,
-            candidateEmail: cand.email,
-            referenceId: refId,
-            jobTitle,
-          })
-          if (mailRes.success) {
-            toast.success(`Document collection email sent to ${cand.email}`)
-          } else {
-            toast.warning(`Document collection notice: ${mailRes.message}`)
-          }
-        } else if (feedbackStatus === 'passed') {
-          const mailRes = await sendRoundClearedAlertEmail({
-            candidateName: cand.name,
-            candidateEmail: cand.email,
-            referenceId: refId,
-            jobTitle,
-            roundName: feedbackModal.round || 'Evaluation Round',
-            nextStep,
-            feedback: feedbackText || undefined,
-          })
-          if (mailRes.success) {
-            toast.success(`Stage cleared email sent to ${cand.email}`)
-          }
-        } else if (feedbackStatus === 'failed') {
-          await sendCandidateStatusAlertEmail({
-            candidateName: cand.name,
-            candidateEmail: cand.email,
-            jobTitle,
-            referenceId: refId,
-            status: 'Rejected',
-            feedback: feedbackText || undefined,
-          })
-        }
-      }
-    } catch (mailErr) {
-      console.warn('Feedback mail dispatch notice:', mailErr)
+    if (willSendClientEmail) {
+      await notifyInterviewOutcomeEmail(feedbackModal, feedbackStatus, feedbackText)
     }
 
     setFeedbackModal(null)
@@ -2393,7 +2408,7 @@ function InterviewsTab() {
       toast.error('Please verify the candidate resume and set status to Pass (Shortlisted) in the Candidates section first.')
       return
     }
-    const isFaceToFace = mode === 'face_to_face' || round.toLowerCase().includes('face')
+    const isFaceToFace = isFaceToFaceRoundOrMode(mode, round)
     const effectiveRound = isFaceToFace ? 'Face-to-Face Interview' : round || undefined
     const effectiveMode = isFaceToFace ? 'face_to_face' : (mode || undefined)
     const isScreeningSchedule = !isFaceToFace && (effectiveRound || '').toLowerCase().includes('screen')
@@ -2404,7 +2419,7 @@ function InterviewsTab() {
 
     await create.mutateAsync({
       candidate_id: candidateId,
-      job_opening_id: jobId || undefined,
+      job_opening_id: jobId || targetCandidate.job_opening_id || undefined,
       interviewer_id: interviewerId || undefined,
       round: effectiveRound,
       scheduled_at: new Date(scheduledAt).toISOString(),
@@ -2414,57 +2429,11 @@ function InterviewsTab() {
         : ((round === 'Screening' ? (examLink || link) : (link || examLink)) || undefined),
       exam_link: isFaceToFace ? undefined : ((examLink || link) || undefined),
       screening_duration_mins: isScreeningSchedule ? clampedScreeningMins : undefined,
+      direct_docs: directDocsCollection,
     })
 
-    // If direct document collection is explicitly enabled, trigger email and unlock portal docs
     if (directDocsCollection) {
-      const selectedCand = candidates.find((c) => c.id === candidateId)
-      if (selectedCand) {
-        try {
-          const existingNotes = (selectedCand as any)?.notes || ''
-          let newNotes = existingNotes
-          if (isFaceToFace && !newNotes.includes('[FACE_TO_FACE: true]')) newNotes = `${newNotes}\n[FACE_TO_FACE: true]`.trim()
-          if (!newNotes.includes('[DIRECT_DOCS: true]')) newNotes = `${newNotes}\n[DIRECT_DOCS: true]`.trim()
-          if (!newNotes.includes('[DOCS_REQUESTED: true]')) newNotes = `${newNotes}\n[DOCS_REQUESTED: true]`.trim()
-
-          await supabase.from('candidates').update({
-            status: 'Document Collection',
-            stage: 'Document Collection',
-            notes: newNotes,
-            updated_at: new Date().toISOString(),
-          }).eq('id', candidateId)
-
-          sendDocsRequiredAlertEmail({
-            candidateName: selectedCand.name,
-            candidateEmail: selectedCand.email,
-            jobTitle: selectedCand.job_opening?.title || 'Selected Position',
-            referenceId: (selectedCand as any).reference_id || (selectedCand as any).temp_id,
-          }).catch(() => {})
-
-          toast.success(`Direct document collection unlocked for ${selectedCand.name}.`)
-        } catch (err) {
-          console.warn('Direct doc trigger notice:', err)
-        }
-      }
-    } else if (isFaceToFace) {
-      // Just tag face to face scheduled in notes; document upload unlocks after clearing the round
-      const selectedCand = candidates.find((c) => c.id === candidateId)
-      if (selectedCand) {
-        try {
-          const existingNotes = (selectedCand as any)?.notes || ''
-          let newNotes = existingNotes
-          if (!newNotes.includes('[FACE_TO_FACE: true]')) newNotes = `${newNotes}\n[FACE_TO_FACE: true]`.trim()
-
-          await supabase.from('candidates').update({
-            status: 'Face-to-Face Scheduled',
-            stage: 'Face-to-Face Scheduled',
-            notes: newNotes,
-            updated_at: new Date().toISOString(),
-          }).eq('id', candidateId)
-        } catch (err) {
-          console.warn('F2F status update notice:', err)
-        }
-      }
+      toast.success(`Direct document collection unlocked for ${targetCandidate.name}.`)
     }
 
     setDialog(false)
@@ -2646,67 +2615,12 @@ function InterviewsTab() {
                           value={i.status ?? 'scheduled'}
                           onValueChange={async (v) => {
                             const cand = i.candidate
-                            const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'failed'].includes(v.toLowerCase())
+                            const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'completed', 'failed'].includes(v.toLowerCase())
                             await updateStatus.mutateAsync({ id: i.id, status: v, skipEmail: willSendClientEmail })
                             toast.success(`Updated interview status to ${v}`)
 
-                            // Send stage alert email when interview is marked passed/failed/document collection
-                            try {
-                              if (cand?.email) {
-                                const refId = (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase()
-                                const jobTitle = i.job_opening?.title || 'Selected Position'
-                                const rLower = (i.round || '').toLowerCase()
-                                const mLower = (i.mode || '').toLowerCase()
-                                const isF2fRow = rLower.includes('face') || rLower.includes('in-person') || mLower.includes('face') || mLower === 'face_to_face'
-
-                                if (v.toLowerCase() === 'document collection' || (isF2fRow && v.toLowerCase() === 'passed')) {
-                                  const mailRes = await sendDocsRequiredAlertEmail({
-                                    candidateName: cand.name,
-                                    candidateEmail: cand.email,
-                                    referenceId: refId,
-                                    jobTitle,
-                                  })
-                                  if (mailRes.success) {
-                                    toast.success(`Document collection email sent to ${cand.email}`)
-                                  } else {
-                                    toast.info(`Document collection notice: ${mailRes.message}`)
-                                  }
-                                } else if (v === 'passed') {
-                                  const nextStep = rLower.includes('screen') || rLower.includes('exam')
-                                    ? 'Technical Interview Round'
-                                    : rLower.includes('tech')
-                                    ? 'Face-to-Face Interview Round'
-                                    : 'HR Discussion Round'
-
-                                  const mailRes = await sendRoundClearedAlertEmail({
-                                    candidateName: cand.name,
-                                    candidateEmail: cand.email,
-                                    referenceId: refId,
-                                    jobTitle,
-                                    roundName: i.round || 'Evaluation Round',
-                                    nextStep,
-                                  })
-                                  if (mailRes.success) {
-                                    toast.success(`Stage cleared email sent to ${cand.email}`)
-                                  } else {
-                                    toast.info(`Stage cleared notice: ${mailRes.message}`)
-                                  }
-                                } else if (v === 'failed') {
-                                  const mailRes = await sendCandidateStatusAlertEmail({
-                                    candidateName: cand.name,
-                                    candidateEmail: cand.email,
-                                    jobTitle,
-                                    referenceId: refId,
-                                    status: 'Rejected',
-                                    reason: `We regret to inform you that you were not shortlisted following the ${i.round} round.`,
-                                  })
-                                  if (mailRes.success) {
-                                    toast.info(`Status update email sent to ${cand.email}`)
-                                  }
-                                }
-                              }
-                            } catch (e) {
-                              console.warn('Interview status email notice:', e)
+                            if (willSendClientEmail) {
+                              await notifyInterviewOutcomeEmail(i, v)
                             }
                           }}
                         >
@@ -2885,12 +2799,13 @@ function InterviewsTab() {
                     className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs"
                     disabled={rescheduleMutation.isPending || !newDate}
                     onClick={async () => {
+                      const isPendingReq = Boolean(rescheduleModal.reschedule_requested && rescheduleModal.reschedule_status === 'pending')
                       await rescheduleMutation.mutateAsync({
                         id: rescheduleModal.id,
                         scheduled_at: new Date(newDate).toISOString(),
                         meeting_link: newLink || undefined,
-                        admin_note: rescheduleNote || 'Reschedule confirmed by HR.',
-                        action: 'approve',
+                        admin_note: rescheduleNote || (isPendingReq ? 'Reschedule confirmed by HR.' : 'Schedule updated by HR.'),
+                        action: isPendingReq ? 'approve' : 'reschedule',
                       })
                       setRescheduleModal(null)
                     }}
@@ -2995,6 +2910,8 @@ function InterviewsTab() {
                     setMode(v)
                     if (v === 'face_to_face') {
                       setRound('Face-to-Face Interview')
+                    } else if (round === 'Face-to-Face Interview') {
+                      setRound('Technical')
                     }
                   }}
                 >
@@ -3264,6 +3181,39 @@ function OffersTab() {
   const [termsConditions, setTermsConditions] = useState(DEFAULT_TERMS_TEMPLATE)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [resendingOfferId, setResendingOfferId] = useState<string | null>(null)
+
+  const handleResendOfferMail = async (offer: any) => {
+    const email = (offer?.candidate?.email || '').trim()
+    if (!email) {
+      toast.error('Candidate email not found for this offer.')
+      return
+    }
+    setResendingOfferId(offer.id)
+    try {
+      const bondStr = offer.bond_terms || (offer.bond_agreed ? '1 Year' : '')
+      const bondMatch = String(bondStr).match(/(\d+)/)
+      const serviceBondYears = bondMatch ? Number(bondMatch[1]) : null
+      const mailRes = await sendOfferLetterReleasedAlertEmail({
+        candidateName: offer.candidate?.name || 'Candidate',
+        candidateEmail: email,
+        referenceId: offer.candidate?.reference_id || offer.candidate?.temp_id || offer.candidate_id?.slice(0, 8)?.toUpperCase(),
+        jobTitle: offer.job_opening?.title || 'Open Position',
+        salaryOffered: offer.salary_offered,
+        joiningDate: offer.joining_date,
+        serviceBondYears,
+      })
+      if (mailRes.success) {
+        toast.success(`Offer letter email sent to ${email}`)
+      } else {
+        toast.warning(`Offer letter email notice: ${mailRes.message}`)
+      }
+    } catch (err: any) {
+      toast.error('Failed to send offer email: ' + (err?.message || 'Unknown error'))
+    } finally {
+      setResendingOfferId(null)
+    }
+  }
 
   const candidateOptions = useMemo(() => {
     return candidates
@@ -3530,6 +3480,24 @@ function OffersTab() {
                               <SelectItem value="withdrawn">Withdrawn</SelectItem>
                             </SelectContent>
                           </Select>
+                          {(o.status === 'issued' || o.status === 'released' || !o.status) && o.candidate?.email && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleResendOfferMail(o)}
+                              disabled={resendingOfferId === o.id}
+                              className="h-8 text-xs gap-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-medium"
+                              title={`Send offer letter email to ${o.candidate.email}`}
+                            >
+                              {resendingOfferId === o.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Mail className="h-3.5 w-3.5" />
+                              )}
+                              Resend Mail
+                            </Button>
+                          )}
                           {isAccepted && (
                             <Button
                               size="sm"
@@ -3575,7 +3543,13 @@ function OffersTab() {
               <SearchableEmployeeSelect
                 employees={candidateOptions as any}
                 value={candidateId}
-                onValueChange={setCandidateId}
+                onValueChange={(val) => {
+                  setCandidateId(val)
+                  const matchedCand = candidates.find((c) => c.id === val)
+                  if (matchedCand?.job_opening_id) {
+                    setJobId(matchedCand.job_opening_id)
+                  }
+                }}
                 placeholder="Search or select candidate..."
                 className="w-full text-xs"
                 renderLabel={(c) => `${c.first_name}${c.email ? ` (${c.email})` : ''}`}
@@ -3879,17 +3853,22 @@ function DocumentationTab() {
         id: cand.id,
         status: 'Documents Verified',
         notes: updatedNotes,
+        skipEmail: true,
       })
 
       // Send documents approved alert email
-      await sendDocsApprovedAlertEmail({
+      const mailRes = await sendDocsApprovedAlertEmail({
         candidateName: cand.name,
         candidateEmail: cand.email,
         jobTitle: cand.job_opening?.title || 'Selected Position',
         referenceId: (cand as any).reference_id || (cand as any).temp_id,
       })
 
-      toast.success(`Verification documents approved for ${cand.name}! Status updated to "Documents Verified" and confirmation email sent.`)
+      if (mailRes.success) {
+        toast.success(`Verification documents approved for ${cand.name}! Status updated to "Documents Verified" and confirmation email sent.`)
+      } else {
+        toast.warning(`Documents approved for ${cand.name}, email notice: ${mailRes.message}`)
+      }
     } catch (err: any) {
       console.error(err)
     }
@@ -4093,9 +4072,13 @@ function DocumentationTab() {
                           <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-[11px] font-semibold py-1 px-2.5 gap-1">
                             <Clock className="h-3 w-3 text-amber-600 animate-spin" /> Docs Requested (Email Sent)
                           </Badge>
-                        ) : (
+                        ) : docStage === 'ready' ? (
                           <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold py-1 px-2.5">
                             Ready to Request
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200 text-[11px] font-medium py-1 px-2.5">
+                            {isF2F ? 'F2F Scheduled (Collect Ready)' : 'Awaiting Interview'}
                           </Badge>
                         )}
                       </td>
@@ -4130,7 +4113,7 @@ function DocumentationTab() {
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           {/* Button 1: Collect / Request Documents */}
-                          {docStage === 'ready' && (
+                          {(docStage === 'ready' || (docStage === 'pending' && (isF2F || normalizeResumeDecisionValue(cand.status) === 'Shortlisted'))) && (
                             <Button
                               size="sm"
                               onClick={() => handleTriggerDocCollection(cand)}

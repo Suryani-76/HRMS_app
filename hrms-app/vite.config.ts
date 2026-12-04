@@ -185,7 +185,21 @@ function smtpDevPlugin(): Plugin {
       if (!cleanTo || !cleanTo.includes('@')) {
         return reject(new Error(`Invalid recipient email address: "${to}"`))
       }
-      const cleanSubject = (subject || 'OKLUT Notification').replace(/[\r\n]+/g, ' ').trim()
+      const cleanSubjectRaw = (subject || 'OKLUT Notification').replace(/[\r\n]+/g, ' ').trim()
+      const cleanSubject = /[^\x20-\x7E]/.test(cleanSubjectRaw)
+        ? `=?UTF-8?B?${Buffer.from(cleanSubjectRaw, 'utf8').toString('base64')}?=`
+        : cleanSubjectRaw
+      const normalizedHtml = (html || '')
+        .replace(/\r\n/g, '\n')
+        .replace(/\n/g, '\r\n')
+        .replace(/(^|\r\n)\./g, '$1..')
+      const plainText = (html || '')
+        .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      const boundary = `boundary_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
       const messageId = `<${Date.now()}.${Math.random().toString(36).substring(2, 9)}@oklut.com>`
 
       const socket = tls.connect(
@@ -252,10 +266,24 @@ function smtpDevPlugin(): Plugin {
               `Reply-To: ${SMTP_CONFIG.user}`,
               `X-Mailer: OKLUT-HRMS-Vite-Mailer`,
               `MIME-Version: 1.0`,
-              `Content-Type: text/html; charset=utf-8`,
+              `Content-Type: multipart/alternative; boundary="${boundary}"`,
               ``,
-              html,
-            ].join('\r\n') + '\r\n.\r\n'
+              `--${boundary}`,
+              `Content-Type: text/plain; charset=utf-8`,
+              `Content-Transfer-Encoding: 8bit`,
+              ``,
+              plainText,
+              ``,
+              `--${boundary}`,
+              `Content-Type: text/html; charset=utf-8`,
+              `Content-Transfer-Encoding: 8bit`,
+              ``,
+              normalizedHtml,
+              ``,
+              `--${boundary}--`,
+              ``,
+              `.`,
+            ].join('\r\n') + '\r\n'
             socket.write(message)
           } else if (code === '250' && step === 8 && !isContinuation) {
             step = 9
@@ -286,7 +314,7 @@ function smtpDevPlugin(): Plugin {
       })
 
       socket.on('error', (err) => { cleanupAndReject(err) })
-      socket.setTimeout(25000, () => { cleanupAndReject(new Error(`SMTP timeout on step ${step} for ${cleanTo}`)) })
+      socket.setTimeout(15000, () => { cleanupAndReject(new Error(`SMTP timeout on step ${step} for ${cleanTo}`)) })
     })
   }
 

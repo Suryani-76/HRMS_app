@@ -25,12 +25,20 @@ async function sendSmtpEmail({ to, subject, html, fromName = 'OKLUT Human Resour
   const decoder = new TextDecoder()
 
   async function readResponse(): Promise<string> {
-    const buf = new Uint8Array(4096)
-    const n = await conn.read(buf)
-    if (n === null) return ''
-    const txt = decoder.decode(buf.subarray(0, n))
-    console.log(`[send-email SMTP S]: ${txt.trim()}`)
-    return txt
+    let accumulated = ''
+    while (true) {
+      const buf = new Uint8Array(4096)
+      const n = await conn.read(buf)
+      if (n === null) break
+      accumulated += decoder.decode(buf.subarray(0, n))
+      if (accumulated.includes('\n')) {
+        const lines = accumulated.split(/\r?\n/).filter(Boolean)
+        const lastLine = lines[lines.length - 1] || ''
+        if (/^\d{3}(?: |$)/.test(lastLine)) break
+      }
+    }
+    console.log(`[send-email SMTP S]: ${accumulated.trim()}`)
+    return accumulated
   }
 
   async function sendCommand(cmd: string, hideLog = false): Promise<string> {
@@ -82,6 +90,11 @@ async function sendSmtpEmail({ to, subject, html, fromName = 'OKLUT Human Resour
   }
 
   // Generate readable plain text version from html
+  const normalizedHtml = html
+    .replace(/\r\n/g, '\n')
+    .replace(/\n/g, '\r\n')
+    .replace(/(^|\r\n)\./g, '$1..')
+
   const plainText = html
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
     .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
@@ -110,10 +123,11 @@ async function sendSmtpEmail({ to, subject, html, fromName = 'OKLUT Human Resour
     `Content-Type: text/html; charset=utf-8`,
     `Content-Transfer-Encoding: 8bit`,
     ``,
-    html,
+    normalizedHtml,
     ``,
     `--${boundary}--`,
-    `\r\n.`
+    ``,
+    `.`
   ].join('\r\n')
 
   const dataRes = await sendCommand(message)

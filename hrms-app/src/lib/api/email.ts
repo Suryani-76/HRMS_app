@@ -464,11 +464,63 @@ export function getEffectivePortalUrl(customUrl?: string): string {
   return DEFAULT_CANDIDATE_PORTAL_URL
 }
 
+let candidateMailQueue: Promise<unknown> = Promise.resolve()
+
 /**
- * Universal email dispatcher: Attempts dev server SMTP first, then edge function,
- * with Supabase audit log tracking and automated queue drain.
+ * Format an ISO or date-like string into a readable local date/time string for emails.
  */
-export async function dispatchCandidateAlertEmail({
+export function formatReadableEmailDate(value?: string | null): string {
+  if (!value) return 'To be confirmed'
+  const trimmed = value.trim()
+  const looksIso = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})/.test(trimmed)
+  if (!looksIso) return trimmed
+  const parsed = new Date(trimmed)
+  if (Number.isNaN(parsed.getTime())) return trimmed
+  return parsed.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  })
+}
+
+export function isFaceToFaceRoundOrMode(mode?: string | null, roundName?: string | null): boolean {
+  const m = (mode || '').toLowerCase()
+  const r = (roundName || '').toLowerCase()
+  return (
+    m.includes('face') ||
+    m === 'face_to_face' ||
+    m.includes('in-person') ||
+    r.includes('face') ||
+    r.includes('in-person')
+  )
+}
+
+/**
+ * Universal email dispatcher: Serializes requests with a polite cooldown to
+ * avoid concurrent SMTP login collisions, trying Supabase Edge Function,
+ * then local Vite dev SMTP, then audit_logs fallback queue.
+ */
+export async function dispatchCandidateAlertEmail(params: {
+  to: string
+  subject: string
+  html: string
+  refId?: string
+  alertType?: string
+}): Promise<{ success: boolean; message: string }> {
+  const runTask = async () => {
+    const res = await dispatchCandidateAlertEmailNow(params)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return res
+  }
+  const queued = candidateMailQueue.catch(() => undefined).then(runTask)
+  candidateMailQueue = queued
+  return queued
+}
+
+async function dispatchCandidateAlertEmailNow({
   to,
   subject,
   html,
@@ -778,11 +830,15 @@ export interface InterviewScheduledAlertPayload {
   mode?: string
   meetingLink?: string
   interviewerName?: string
+  directDocs?: boolean
   portalUrl?: string
 }
 
 export function generateInterviewScheduledHtml(payload: InterviewScheduledAlertPayload): string {
   const portalUrl = getEffectivePortalUrl(payload.portalUrl)
+  const isF2f = isFaceToFaceRoundOrMode(payload.mode, payload.roundName)
+  const formattedSchedule = formatReadableEmailDate(payload.scheduledAt)
+  const isHttpVenue = Boolean(payload.meetingLink && /^https?:\/\//i.test(payload.meetingLink.trim()))
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><title>Interview Scheduled — ${payload.roundName}</title></head>
@@ -803,7 +859,7 @@ export function generateInterviewScheduledHtml(payload: InterviewScheduledAlertP
           Dear <strong>${payload.candidateName}</strong>,
         </p>
         <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#475569;">
-          Your interview for the <strong>${payload.jobTitle}</strong> position has been scheduled. Below are your appointment details:
+          Your ${isF2f ? 'Face-to-Face interview' : 'interview'} for the <strong>${payload.jobTitle}</strong> position has been scheduled. Below are your appointment details:
         </p>
 
         <!-- Interview Details Card -->
@@ -814,11 +870,11 @@ export function generateInterviewScheduledHtml(payload: InterviewScheduledAlertP
           </tr>
           <tr>
             <td style="padding:6px 0;font-size:13px;color:#64748b;">Scheduled Date &amp; Time:</td>
-            <td style="padding:6px 0;font-size:13px;font-weight:700;color:#4338ca;text-align:right;">${payload.scheduledAt}</td>
+            <td style="padding:6px 0;font-size:13px;font-weight:700;color:#4338ca;text-align:right;">${formattedSchedule}</td>
           </tr>
           <tr>
             <td style="padding:6px 0;font-size:13px;color:#64748b;">Interview Mode:</td>
-            <td style="padding:6px 0;font-size:13px;font-weight:600;color:#0f172a;text-align:right;text-transform:capitalize;">${payload.mode === 'face_to_face' ? 'Face-to-Face / In-Person (Direct Docs Submission)' : payload.mode || 'Online Video'}</td>
+            <td style="padding:6px 0;font-size:13px;font-weight:600;color:#0f172a;text-align:right;text-transform:capitalize;">${isF2f ? (payload.directDocs ? 'Face-to-Face / In-Person (Direct Docs Track)' : 'Face-to-Face / In-Person') : payload.mode || 'Online Video'}</td>
           </tr>
           ${payload.interviewerName ? `
           <tr>
@@ -827,16 +883,18 @@ export function generateInterviewScheduledHtml(payload: InterviewScheduledAlertP
           </tr>` : ''}
           ${payload.meetingLink ? `
           <tr>
-            <td style="padding:6px 0;font-size:13px;color:#64748b;">${payload.mode === 'face_to_face' ? 'Office Location / Venue Instructions:' : 'Video Meeting Link:'}</td>
-            <td style="padding:6px 0;font-size:13px;font-weight:600;color:#2563eb;text-align:right;word-break:break-all;">
-              ${payload.mode === 'face_to_face' ? `<span>${payload.meetingLink}</span>` : `<a href="${payload.meetingLink.startsWith('http') ? payload.meetingLink : `https://${payload.meetingLink}`}" style="color:#2563eb;">Join Meeting</a>`}
+            <td style="padding:6px 0;font-size:13px;color:#64748b;">${isF2f ? 'Office Location / Venue Address:' : 'Video Meeting Link:'}</td>
+            <td style="padding:6px 0;font-size:13px;font-weight:600;color:#2563eb;text-align:right;word-break:break-word;">
+              ${isF2f && !isHttpVenue ? `<span style="color:#0f172a;">${payload.meetingLink}</span>` : `<a href="${payload.meetingLink.startsWith('http') ? payload.meetingLink : `https://${payload.meetingLink}`}" style="color:#2563eb;">${isF2f ? payload.meetingLink : 'Join Meeting'}</a>`}
             </td>
           </tr>` : ''}
         </table>
 
         <p style="margin:20px 0;font-size:13px;color:#475569;line-height:1.6;">
-          ${payload.mode === 'face_to_face'
-            ? 'For this <strong>Face-to-Face Interview</strong>, online evaluation rounds are waived. Please log in to your Candidate Portal to directly upload and submit your pre-offer verification documents.'
+          ${isF2f
+            ? payload.directDocs
+              ? 'For this <strong>Face-to-Face Interview</strong>, online evaluation rounds are waived. Please log in to your Candidate Portal to upload your pre-offer verification documents directly, and report to the office venue at your scheduled slot.'
+              : 'Please arrive at the office venue listed above <strong>10–15 minutes prior</strong> to your scheduled time with a valid photo ID and a copy of your resume. Once your Face-to-Face interview is cleared, document collection will open in your Candidate Portal.'
             : 'Please join the meeting 5 minutes prior to the scheduled time. Ensure a quiet environment and stable internet connection. You can also view this interview and manage slots directly in your Candidate Portal.'
           }
         </p>
@@ -885,11 +943,16 @@ export interface InterviewRescheduledAlertPayload {
   meetingLink?: string
   rescheduleReason?: string
   adminNote?: string
+  isCandidateRequest?: boolean
   portalUrl?: string
 }
 
 export function generateInterviewRescheduledHtml(payload: InterviewRescheduledAlertPayload): string {
   const portalUrl = getEffectivePortalUrl(payload.portalUrl)
+  const isF2f = isFaceToFaceRoundOrMode(payload.mode, payload.roundName)
+  const isCandRequest = payload.isCandidateRequest ?? Boolean(payload.rescheduleReason)
+  const formattedSchedule = formatReadableEmailDate(payload.scheduledAt)
+  const isHttpVenue = Boolean(payload.meetingLink && /^https?:\/\//i.test(payload.meetingLink.trim()))
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><title>Interview Rescheduled — ${payload.roundName}</title></head>
@@ -898,7 +961,7 @@ export function generateInterviewRescheduledHtml(payload: InterviewRescheduledAl
     <tr>
       <td style="background:linear-gradient(135deg, #d97706 0%, #b45309 100%);padding:36px 32px;text-align:center;">
         <span style="display:inline-block;padding:5px 12px;background:rgba(255,255,255,0.2);border-radius:9999px;font-size:12px;font-weight:700;color:#ffffff;margin-bottom:8px;">
-          🔄 Reschedule Approved
+          ${isCandRequest ? '🔄 Reschedule Approved' : '📅 Schedule Updated'}
         </span>
         <h1 style="margin:8px 0 0 0;color:#ffffff;font-size:22px;font-weight:700;">${payload.roundName} Rescheduled</h1>
         <p style="margin:4px 0 0 0;color:#fef3c7;font-size:14px;">Role: ${payload.jobTitle}</p>
@@ -910,13 +973,20 @@ export function generateInterviewRescheduledHtml(payload: InterviewRescheduledAl
           Dear <strong>${payload.candidateName}</strong>,
         </p>
         <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#475569;">
-          Your request to reschedule the <strong>${payload.roundName}</strong> interview has been approved. Your updated interview schedule is confirmed below:
+          ${isCandRequest
+            ? `Your request to reschedule the <strong>${payload.roundName}</strong> interview has been approved. Your updated interview schedule is confirmed below:`
+            : `Your <strong>${payload.roundName}</strong> interview schedule has been updated by our hiring team. Please review the confirmed details below:`
+          }
         </p>
 
         <table width="100%" cellspacing="0" cellpadding="0" style="background-color:#fffbeb;border-radius:8px;padding:20px;margin:20px 0;border-left:4px solid #f59e0b;">
           <tr>
             <td style="padding:6px 0;font-size:13px;color:#92400e;">Updated Date &amp; Time:</td>
-            <td style="padding:6px 0;font-size:14px;font-weight:700;color:#78350f;text-align:right;">${payload.scheduledAt}</td>
+            <td style="padding:6px 0;font-size:14px;font-weight:700;color:#78350f;text-align:right;">${formattedSchedule}</td>
+          </tr>
+          <tr>
+            <td style="padding:6px 0;font-size:13px;color:#92400e;">Interview Mode:</td>
+            <td style="padding:6px 0;font-size:13px;font-weight:600;color:#78350f;text-align:right;text-transform:capitalize;">${isF2f ? 'Face-to-Face / In-Person' : payload.mode || 'Online Video'}</td>
           </tr>
           ${payload.adminNote ? `
           <tr>
@@ -925,12 +995,19 @@ export function generateInterviewRescheduledHtml(payload: InterviewRescheduledAl
           </tr>` : ''}
           ${payload.meetingLink ? `
           <tr>
-            <td style="padding:6px 0;font-size:13px;color:#92400e;">Video Meeting Link:</td>
-            <td style="padding:6px 0;font-size:13px;font-weight:600;color:#2563eb;text-align:right;">
-              <a href="${payload.meetingLink.startsWith('http') ? payload.meetingLink : `https://${payload.meetingLink}`}" style="color:#2563eb;">Join Video Call</a>
+            <td style="padding:6px 0;font-size:13px;color:#92400e;">${isF2f ? 'Office Location / Venue Address:' : 'Video Meeting Link:'}</td>
+            <td style="padding:6px 0;font-size:13px;font-weight:600;color:#2563eb;text-align:right;word-break:break-word;">
+              ${isF2f && !isHttpVenue
+                ? `<span style="color:#78350f;">${payload.meetingLink}</span>`
+                : `<a href="${payload.meetingLink.startsWith('http') ? payload.meetingLink : `https://${payload.meetingLink}`}" style="color:#2563eb;">${isF2f ? payload.meetingLink : 'Join Video Call'}</a>`}
             </td>
           </tr>` : ''}
         </table>
+
+        ${isF2f ? `
+        <p style="margin:16px 0;font-size:13px;color:#475569;line-height:1.6;">
+          Please plan to arrive at the venue <strong>10–15 minutes early</strong> with a valid photo ID and a copy of your resume.
+        </p>` : ''}
 
         <div style="text-align:center;margin:30px 0;">
           <a href="${portalUrl}" target="_blank" style="background-color:#d97706;color:#ffffff;padding:12px 28px;font-size:14px;font-weight:600;text-decoration:none;border-radius:8px;display:inline-block;">

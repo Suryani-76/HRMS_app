@@ -1400,7 +1400,7 @@ export async function releaseOfferLetterForCandidate(
       const jobTitle = (candRow?.job_opening as any)?.title || 'Open Position'
       const refId = candRow?.reference_id || candidateId.slice(0, 8).toUpperCase()
 
-      sendOfferLetterReleasedAlertEmail({
+      await sendOfferLetterReleasedAlertEmail({
         candidateName: candName,
         candidateEmail: candEmail,
         referenceId: refId,
@@ -1408,7 +1408,7 @@ export async function releaseOfferLetterForCandidate(
         salaryOffered: offerRow?.salary || undefined,
         joiningDate: offerRow?.joining_date || undefined,
         releasedBy,
-      }).catch((e) => console.warn('Offer letter released email notice:', e))
+      })
     }
   } catch (err) {
     console.warn('Supabase offer release sync notice:', err)

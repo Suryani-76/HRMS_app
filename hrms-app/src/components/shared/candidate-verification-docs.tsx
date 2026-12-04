@@ -1048,20 +1048,19 @@ export function CandidateDocumentsAdminViewer({
     onVerifiedChange?.()
     toast.success('Profile and verification documents approved! Terms & Conditions is now unlocked.')
 
-    // Send email alert to candidate about documents approved
-    try {
-      if (candidateEmail) {
-        import('@/lib/api/email').then(({ sendDocsApprovedAlertEmail }) => {
-          sendDocsApprovedAlertEmail({
-            candidateName: candidate.name || 'Candidate',
-            candidateEmail: candidateEmail,
-            referenceId: candidate.reference_id || candidate.temp_id || candidate.id?.slice(0, 8)?.toUpperCase(),
-            jobTitle: candidate.job_opening?.title || 'Open Position',
-          }).catch((err) => console.warn('Docs approved email notice:', err))
+    // Send email alert to candidate about documents approved (unless parent callback handles notification)
+    if (!onVerifiedChange && candidateEmail) {
+      try {
+        const { sendDocsApprovedAlertEmail } = await import('@/lib/api/email')
+        await sendDocsApprovedAlertEmail({
+          candidateName: candidate.name || 'Candidate',
+          candidateEmail: candidateEmail,
+          referenceId: candidate.reference_id || candidate.temp_id || candidate.id?.slice(0, 8)?.toUpperCase(),
+          jobTitle: candidate.job_opening?.title || 'Open Position',
         })
+      } catch (e) {
+        console.warn('sendDocsApprovedAlertEmail trigger error:', e)
       }
-    } catch (e) {
-      console.warn('sendDocsApprovedAlertEmail trigger error:', e)
     }
   }
 

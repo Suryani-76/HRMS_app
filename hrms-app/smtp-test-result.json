@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T11:43:09.328Z",
+  "testedAt": "2026-12-04T11:55:46.913Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+119ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 17:13:13 +0530 ",
+    "[+209ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 17:25:51 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,138 +37,138 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 119,
-  "totalTimeMs": 252,
+  "connectionTimeMs": 209,
+  "totalTimeMs": 328,
   "recentAuditLogs": [
     {
-      "id": "8e907a72-7542-4d8d-af7d-c627b4ba84b1",
+      "id": "0eee62b6-d063-4a75-b11c-00a1fa094ac0",
       "action": "EMAIL_SENT",
       "details": {
         "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
         "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T11:42:31.501Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (SAP Ariba SLP Techno-Functional Consultant)"
+        "sent_at": "2026-12-04T11:54:04.701Z",
+        "subject": "OKLUT - Official Offer Letter Released for SAP Ariba SLP Techno-Functional Consultant"
       },
-      "created_at": "2026-12-04T11:42:36.317179+00:00"
+      "created_at": "2026-12-04T11:54:09.488208+00:00"
     },
     {
-      "id": "3ee0551e-daec-4ad1-bf24-c7a661b5c012",
+      "id": "f90acd42-c819-4664-ae5c-b942e4d5b3ca",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "sindhubhargaviv568@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-0Z7ZPV",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T08:21:39.119Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:53:25.872Z",
+        "subject": "OKLUT Recruitment - Documents Approved for SAP Ariba SLP Techno-Functional Consultant"
       },
-      "created_at": "2026-12-04T08:21:40.909438+00:00"
+      "created_at": "2026-12-04T11:53:30.649296+00:00"
     },
     {
-      "id": "2bbf2c78-16d7-4967-87ce-7c796002c2de",
+      "id": "2b79c835-482a-48c1-a353-e717151920e9",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "velpulagangaharini@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WBW6HS",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T08:02:49.764Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (DevOps engineer)"
+        "sent_at": "2026-12-04T11:53:25.856Z",
+        "subject": "OKLUT Recruitment - Documents Approved for SAP Ariba SLP Techno-Functional Consultant"
       },
-      "created_at": "2026-12-04T08:02:51.226016+00:00"
+      "created_at": "2026-12-04T11:53:30.638206+00:00"
     },
     {
-      "id": "5e5d7fed-3275-4132-aea7-a142ef5d0237",
+      "id": "aae2087d-0296-445a-b486-00f05f5e80b8",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "padaladithi08@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-08WLL7",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T07:46:13.611Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:53:24.638Z",
+        "subject": "OKLUT Recruitment - Documents Approved for SAP Ariba SLP Techno-Functional Consultant"
       },
-      "created_at": "2026-12-04T07:46:13.888974+00:00"
+      "created_at": "2026-12-04T11:53:29.413334+00:00"
     },
     {
-      "id": "3d9dc2cd-365d-4176-81bd-adab77546b77",
+      "id": "2e8c915d-8e93-468b-9b98-e8900b7270b4",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "mallinandinijob@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-503IOW",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T05:10:29.263Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:51:55.120Z",
+        "subject": "OKLUT Recruitment - Document Verification for SAP Ariba SLP Techno-Functional Consultant"
       },
-      "created_at": "2026-12-04T05:10:30.518842+00:00"
+      "created_at": "2026-12-04T11:51:59.906701+00:00"
     },
     {
-      "id": "c6e5e5c8-6d8f-4259-8d4b-4892dd4762c6",
+      "id": "e110005b-64b6-4712-a766-53749ead578d",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "mallinandini9@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-0ZY3OM",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T05:06:41.158Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:51:54.904Z",
+        "subject": "OKLUT Recruitment - Document Verification for SAP Ariba SLP Techno-Functional Consultant"
       },
-      "created_at": "2026-12-04T05:06:42.492642+00:00"
+      "created_at": "2026-12-04T11:51:59.687966+00:00"
     },
     {
-      "id": "93b519fc-303d-442e-8bb5-f5d4e14befed",
+      "id": "61a43044-dcb0-4ba1-83f0-bb2cc472ac00",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "bhavanatirumani73@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-QCM8IT",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T17:01:40.972Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:51:38.690Z",
+        "subject": "🏆 Stage Cleared: You passed HR (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
       },
-      "created_at": "2026-12-03T17:01:41.232766+00:00"
+      "created_at": "2026-12-04T11:51:43.465704+00:00"
     },
     {
-      "id": "fc141767-3818-45e1-b5cc-e58924c43b43",
+      "id": "731b1539-bf66-41ce-bc71-cd10941f5669",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "abhitiparala@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-DK0GBW",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T15:38:15.744Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:51:37.260Z",
+        "subject": "🏆 Stage Cleared: You passed HR (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
       },
-      "created_at": "2026-12-03T15:38:15.985793+00:00"
+      "created_at": "2026-12-04T11:51:42.031469+00:00"
     },
     {
-      "id": "1d40f849-4cd3-4314-9181-a39a4c50e28e",
+      "id": "d98843d0-202a-4159-9da1-0f3831306f06",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "vishnutirumani9@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-IIU6C6",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T15:37:54.103Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:51:16.032Z",
+        "subject": "OKLUT Interview Scheduled - HR (SAP Ariba SLP Techno-Functional Consultant)"
       },
-      "created_at": "2026-12-03T15:37:54.740303+00:00"
+      "created_at": "2026-12-04T11:51:20.890722+00:00"
     },
     {
-      "id": "967dfa36-2f22-484a-ba79-055a11a2155d",
+      "id": "647ce131-7d71-406d-882a-56eadbb064d6",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "msp541495@gmail.com",
+        "to": "goudasuryani@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-30FGD0",
+        "refId": "CAND-7H6L5B",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T15:35:02.443Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
+        "sent_at": "2026-12-04T11:50:28.515Z",
+        "subject": "🏆 Stage Cleared: You passed Technical (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
       },
-      "created_at": "2026-12-03T15:35:03.668031+00:00"
+      "created_at": "2026-12-04T11:50:33.292991+00:00"
     }
   ]
 }

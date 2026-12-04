@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T14:00:39.645Z",
+  "testedAt": "2026-12-04T14:03:38.200Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+203ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 19:30:44 +0530 ",
+    "[+127ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 19:33:42 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -37,9 +37,35 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 203,
-  "totalTimeMs": 317,
+  "connectionTimeMs": 127,
+  "totalTimeMs": 266,
   "recentAuditLogs": [
+    {
+      "id": "ad8e6eb6-c8e3-4936-9492-d01403f23e10",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-MQ2QIK",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T14:02:46.195Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)"
+      },
+      "created_at": "2026-12-04T14:02:51.033924+00:00"
+    },
+    {
+      "id": "7514185b-3dce-4588-b520-401a69bc3def",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-MQ2QIK",
+        "channel": "supabase-edge-function",
+        "sent_at": "2026-12-04T14:02:45.292Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)"
+      },
+      "created_at": "2026-12-04T14:02:50.187962+00:00"
+    },
     {
       "id": "72dc52b3-7d54-4ebf-b83e-1f55bba8df83",
       "action": "EMAIL_SENT",
@@ -143,32 +169,6 @@
         "subject": "Welcome to OKLUT — Application Received & Portal Credentials (SAP Ariba SLP Techno-Functional Consultant)"
       },
       "created_at": "2026-12-04T13:02:38.243725+00:00"
-    },
-    {
-      "id": "a56d956a-2efd-431d-8e3f-fd0532cf5a42",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-SBOUZH",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:02:04.211Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (SAP Ariba SLP Techno-Functional Consultant)"
-      },
-      "created_at": "2026-12-04T13:02:09.009977+00:00"
-    },
-    {
-      "id": "6c307a9a-ccf5-4134-8cee-ac9051db9d65",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-IJ8TD4",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:00:32.594Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)"
-      },
-      "created_at": "2026-12-04T13:00:37.418234+00:00"
     }
   ]
 }

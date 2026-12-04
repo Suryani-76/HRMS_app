@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-03T10:10:26.512Z",
+  "testedAt": "2026-12-04T09:57:02.663Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,12 +7,12 @@
     "passConfigured": true
   },
   "steps": [
-    "[+301ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Thu, 03 Dec 2026 15:40:29 +0530 ",
+    "[+277ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 15:27:07 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
-    "S: 250-kindle.herosite.pro Hello localhost [182.156.183.134]",
+    "S: 250-kindle.herosite.pro Hello localhost [183.83.229.113]",
     "S: 250-SIZE 52428800",
     "S: 250-LIMITS MAILMAX=1000 RCPTMAX=50000",
     "S: 250-8BITMIME",
@@ -37,138 +37,138 @@
   "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 301,
-  "totalTimeMs": 503,
+  "connectionTimeMs": 277,
+  "totalTimeMs": 420,
   "recentAuditLogs": [
     {
-      "id": "9f3e2b76-eca3-4c63-bdf5-6ba22c4478e5",
+      "id": "3ee0551e-daec-4ad1-bf24-c7a661b5c012",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "sindhubhargaviv568@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-0Z7ZPV",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T09:03:56.058Z",
-        "subject": "OKLUT - Official Offer Letter Released for Open Position"
+        "sent_at": "2026-12-04T08:21:39.119Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T09:03:59.344107+00:00"
+      "created_at": "2026-12-04T08:21:40.909438+00:00"
     },
     {
-      "id": "82cd45fb-7010-4e91-829d-577e689b6002",
+      "id": "2bbf2c78-16d7-4967-87ce-7c796002c2de",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "velpulagangaharini@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-WBW6HS",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T09:02:29.632Z",
-        "subject": "OKLUT Recruitment - Documents Approved for Selected Position"
+        "sent_at": "2026-12-04T08:02:49.764Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (DevOps engineer)"
       },
-      "created_at": "2026-12-03T09:02:32.875761+00:00"
+      "created_at": "2026-12-04T08:02:51.226016+00:00"
     },
     {
-      "id": "6e766eb4-cd06-42c7-927f-6057403058df",
+      "id": "5e5d7fed-3275-4132-aea7-a142ef5d0237",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "padaladithi08@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-08WLL7",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T09:02:29.608Z",
-        "subject": "OKLUT Recruitment - Documents Approved for Open Position"
+        "sent_at": "2026-12-04T07:46:13.611Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T09:02:32.866952+00:00"
+      "created_at": "2026-12-04T07:46:13.888974+00:00"
     },
     {
-      "id": "e67a4ca7-282b-4b5f-9409-e6fa44dfd114",
+      "id": "3d9dc2cd-365d-4176-81bd-adab77546b77",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "mallinandinijob@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-503IOW",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T09:02:29.118Z",
-        "subject": "OKLUT Recruitment - Documents Approved for Open Position"
+        "sent_at": "2026-12-04T05:10:29.263Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T09:02:32.352303+00:00"
+      "created_at": "2026-12-04T05:10:30.518842+00:00"
     },
     {
-      "id": "0774a50d-a3d7-41c9-b20d-85e67998d9bc",
+      "id": "c6e5e5c8-6d8f-4259-8d4b-4892dd4762c6",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "mallinandini9@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-0ZY3OM",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:59:25.429Z",
-        "subject": "OKLUT Recruitment - Document Verification for Open Position"
+        "sent_at": "2026-12-04T05:06:41.158Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T08:59:28.678216+00:00"
+      "created_at": "2026-12-04T05:06:42.492642+00:00"
     },
     {
-      "id": "7ec82a9c-df19-4809-af61-fb2966bb0555",
+      "id": "93b519fc-303d-442e-8bb5-f5d4e14befed",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "bhavanatirumani73@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-QCM8IT",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:59:25.431Z",
-        "subject": "OKLUT Recruitment - Document Verification for Selected Position"
+        "sent_at": "2026-12-03T17:01:40.972Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T08:59:28.673464+00:00"
+      "created_at": "2026-12-03T17:01:41.232766+00:00"
     },
     {
-      "id": "8a0bfec8-86c7-49fc-82df-f605d1ac7c21",
+      "id": "fc141767-3818-45e1-b5cc-e58924c43b43",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "abhitiparala@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-DK0GBW",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:58:31.097Z",
-        "subject": "🏆 Stage Cleared: You passed HR (Open Position) — OKLUT"
+        "sent_at": "2026-12-03T15:38:15.744Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T08:58:34.803913+00:00"
+      "created_at": "2026-12-03T15:38:15.985793+00:00"
     },
     {
-      "id": "ed180c63-4199-4ea5-8ba3-e684f2478f81",
+      "id": "1d40f849-4cd3-4314-9181-a39a4c50e28e",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "vishnutirumani9@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-IIU6C6",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:58:30.248Z",
-        "subject": "🏆 Stage Cleared: You passed HR (Selected Position) — OKLUT"
+        "sent_at": "2026-12-03T15:37:54.103Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T08:58:33.546212+00:00"
+      "created_at": "2026-12-03T15:37:54.740303+00:00"
     },
     {
-      "id": "379621b0-c7af-4b6f-a240-f8ab14c2bbbb",
+      "id": "967dfa36-2f22-484a-ba79-055a11a2155d",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "msp541495@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-30FGD0",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:51:58.193Z",
-        "subject": "OKLUT Interview Scheduled - HR (Open Position)"
+        "sent_at": "2026-12-03T15:35:02.443Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Java Developer)"
       },
-      "created_at": "2026-12-03T08:52:01.471963+00:00"
+      "created_at": "2026-12-03T15:35:03.668031+00:00"
     },
     {
-      "id": "d16d78d6-c926-420d-948d-37fb5d6b267f",
+      "id": "17eb8619-be5e-4d18-b5f9-d3b07c6fd51f",
       "action": "EMAIL_SENT",
       "details": {
-        "to": "suryani@nygenx.com",
+        "to": "satishkumarnaraboyina@gmail.com",
         "from": "hr@oklut.com",
-        "refId": "CAND-WIZXOX",
+        "refId": "CAND-HK9HCM",
         "channel": "supabase-edge-function",
-        "sent_at": "2026-12-03T08:51:23.089Z",
-        "subject": "🏆 Stage Cleared: You passed Technical (Open Position) — OKLUT"
+        "sent_at": "2026-12-03T14:49:01.405Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (DevOps engineer)"
       },
-      "created_at": "2026-12-03T08:51:26.343786+00:00"
+      "created_at": "2026-12-03T14:49:01.87197+00:00"
     }
   ]
 }

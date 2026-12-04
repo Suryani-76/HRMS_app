@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T15:50:11.428Z",
+  "testedAt": "2026-12-04T15:51:59.801Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+161ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 21:20:16 +0530 ",
+    "[+131ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 21:22:04 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -28,18 +28,31 @@
     "S: 235 Authentication succeeded",
     "C: AUTH OK (235 Authentication succeeded)",
     "C: QUIT",
-    "S: 221 kindle.herosite.pro closing connection",
-    "ERROR: read ECONNRESET"
+    "S: 221 kindle.herosite.pro closing connection"
   ],
   "connected": true,
   "authenticated": true,
   "success": true,
-  "error": "Socket Error: read ECONNRESET",
+  "error": null,
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 161,
-  "totalTimeMs": 291,
+  "connectionTimeMs": 131,
+  "totalTimeMs": 247,
   "recentAuditLogs": [
+    {
+      "id": "e19d39a3-07fa-44a0-85f5-290d2be9a475",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-1LNI6B",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T15:51:33.225Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)",
+        "messageId": "<1796399491439.y4gpkzc@oklut.com>"
+      },
+      "created_at": "2026-12-04T15:51:38.147005+00:00"
+    },
     {
       "id": "70cda9fa-8f8e-4980-9c86-dd55441f39bd",
       "action": "EMAIL_SENT",
@@ -161,19 +174,6 @@
         "subject": "OKLUT Recruitment - Profile Shortlisted for Open Position"
       },
       "created_at": "2026-12-04T14:03:47.632062+00:00"
-    },
-    {
-      "id": "d7de2cf4-5d9a-49db-a09f-5278a6058a03",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-MQ2QIK",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T14:03:41.681Z",
-        "subject": "OKLUT Recruitment - Profile Shortlisted for Position"
-      },
-      "created_at": "2026-12-04T14:03:46.770757+00:00"
     }
   ]
 }

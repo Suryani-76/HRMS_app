@@ -192,13 +192,16 @@ function smtpDevPlugin(): Plugin {
       const normalizedHtml = (html || '')
         .replace(/\r\n/g, '\n')
         .replace(/\n/g, '\r\n')
-        .replace(/(^|\r\n)\./g, '$1..')
       const plainText = (html || '')
         .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
         .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
+      const wrapBase64 = (text: string) =>
+        (Buffer.from(text, 'utf8').toString('base64').match(/.{1,76}/g) || ['']).join('\r\n')
+      const encodedText = wrapBase64(plainText)
+      const encodedHtml = wrapBase64(normalizedHtml)
       const boundary = `boundary_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
       const messageId = `<${Date.now()}.${Math.random().toString(36).substring(2, 9)}@oklut.com>`
 
@@ -270,15 +273,15 @@ function smtpDevPlugin(): Plugin {
               ``,
               `--${boundary}`,
               `Content-Type: text/plain; charset=utf-8`,
-              `Content-Transfer-Encoding: 8bit`,
+              `Content-Transfer-Encoding: base64`,
               ``,
-              plainText,
+              encodedText,
               ``,
               `--${boundary}`,
               `Content-Type: text/html; charset=utf-8`,
-              `Content-Transfer-Encoding: 8bit`,
+              `Content-Transfer-Encoding: base64`,
               ``,
-              normalizedHtml,
+              encodedHtml,
               ``,
               `--${boundary}--`,
               ``,
@@ -287,7 +290,7 @@ function smtpDevPlugin(): Plugin {
             socket.write(message)
           } else if (code === '250' && step === 8 && !isContinuation) {
             step = 9
-            try { socket.write('QUIT\r\n') } catch {}
+            try { socket.end('QUIT\r\n') } catch {}
             cleanupAndResolve({ success: true, messageId })
           } else if (code === '221' && step >= 8) {
             cleanupAndResolve({ success: true, messageId })

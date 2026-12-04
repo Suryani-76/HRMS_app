@@ -435,24 +435,26 @@ export async function createCandidate(input: {
   temp_id?: string
   ats_score?: number
   notes?: string
+  skipEmail?: boolean
 }) {
-  const refId = input.reference_id || input.temp_id || `CAND-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
-  const atsScore = input.ats_score || Math.floor(Math.random() * 35) + 65
-  const dobVal = input.date_of_birth || input.dob || '2000-01-01'
+  const { skipEmail, ...candInput } = input
+  const refId = candInput.reference_id || candInput.temp_id || `CAND-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+  const atsScore = candInput.ats_score || Math.floor(Math.random() * 35) + 65
+  const dobVal = candInput.date_of_birth || candInput.dob || '2000-01-01'
 
   const baseCandidate = {
-    name: input.name,
-    email: input.email,
-    phone: input.phone || null,
-    job_opening_id: input.job_opening_id || null,
-    status: input.status || 'applied',
-    stage: input.status || 'Applied',
-    source: input.source || `HR Entry (ATS: ${atsScore}) | Ref: ${refId}`,
-    resume_url: input.resume_url || null,
-    cover_letter: input.cover_letter || null,
+    name: candInput.name,
+    email: candInput.email,
+    phone: candInput.phone || null,
+    job_opening_id: candInput.job_opening_id || null,
+    status: candInput.status || 'applied',
+    stage: candInput.status || 'Applied',
+    source: candInput.source || `HR Entry (ATS: ${atsScore}) | Ref: ${refId}`,
+    resume_url: candInput.resume_url || null,
+    cover_letter: candInput.cover_letter || null,
     date_of_birth: dobVal,
     dob: dobVal,
-    notes: input.notes || null,
+    notes: candInput.notes || null,
   }
 
   const fullCandidate = {
@@ -473,20 +475,23 @@ export async function createCandidate(input: {
 
   if (error) throw error
 
-  // Dispatch application credentials email to the candidate
-  try {
-    if (data?.email) {
-      const jobTitle = (data.job_opening as any)?.title || 'Open Position'
-      sendCandidateApplicationEmail({
-        candidateName: data.name,
-        candidateEmail: data.email,
-        jobTitle,
-        referenceId: refId,
-        dateOfBirth: dobVal,
-      }).catch((e) => console.warn('Candidate creation email notice:', e))
+  // Dispatch application credentials email to the candidate unless handled by caller
+  if (!skipEmail) {
+    try {
+      if (data?.email) {
+        const relJob = Array.isArray((data as any).job_opening) ? (data as any).job_opening[0] : (data as any).job_opening
+        const jobTitle = relJob?.title || 'Open Position'
+        await sendCandidateApplicationEmail({
+          candidateName: data.name,
+          candidateEmail: data.email,
+          jobTitle,
+          referenceId: refId,
+          dateOfBirth: dobVal,
+        })
+      }
+    } catch (mailErr) {
+      console.warn('Candidate application credentials email error:', mailErr)
     }
-  } catch (mailErr) {
-    console.warn('Candidate application credentials email error:', mailErr)
   }
 
   return data as Candidate

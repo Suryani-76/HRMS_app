@@ -1285,6 +1285,7 @@ function CandidatesTab() {
         ats_score,
         status: initialStatus,
         notes: notesTag,
+        skipEmail: true,
       })
 
       const job = jobs.find((j) => j.id === jobId)
@@ -1575,7 +1576,7 @@ function CandidatesTab() {
                                 <Select
                                   value={resumeDecision || undefined}
                                   onValueChange={async (v) => {
-                                    updateStatus.mutate({ id: c.id, status: v })
+                                    await updateStatus.mutateAsync({ id: c.id, status: v, skipEmail: true })
                                     toast.success(
                                       v === 'Shortlisted'
                                         ? `${c.name} marked Pass (Shortlisted) — ready for Interview scheduling`
@@ -1586,14 +1587,19 @@ function CandidatesTab() {
                                       if (c.email) {
                                         const refId = (c as any).reference_id || (c as any).temp_id || c.id.slice(0, 8).toUpperCase()
                                         const jobTitle = c.job_opening?.title || 'Position'
-                                        sendCandidateStatusAlertEmail({
+                                        const res = await sendCandidateStatusAlertEmail({
                                           candidateName: c.name,
                                           candidateEmail: c.email,
                                           jobTitle,
                                           referenceId: refId,
                                           dateOfBirth: c.date_of_birth || undefined,
                                           status: v,
-                                        }).catch(() => {})
+                                        })
+                                        if (res.success) {
+                                          toast.success(`Status update email sent to ${c.email}`)
+                                        } else {
+                                          toast.warning(`Status email notice: ${res.message}`)
+                                        }
                                       }
                                     } catch (e) {
                                       console.warn('Status change alert dispatch warning:', e)
@@ -2279,9 +2285,17 @@ function InterviewsTab() {
   const [newLink, setNewLink] = useState('')
   const [rescheduleNote, setRescheduleNote] = useState('')
 
+  const toLocalDateTimeInput = (iso?: string | null) => {
+    if (!iso) return ''
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 16)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
   const openRescheduleDialog = (iv: Interview) => {
     setRescheduleModal(iv)
-    setNewDate(iv.reschedule_preferred_time ? iv.reschedule_preferred_time.slice(0, 16) : (iv.scheduled_at ? iv.scheduled_at.slice(0, 16) : ''))
+    setNewDate(toLocalDateTimeInput(iv.reschedule_preferred_time || iv.scheduled_at))
     setNewLink(iv.meeting_link || (iv as any).exam_link || '')
     setRescheduleNote(iv.reschedule_admin_note || '')
   }
@@ -3480,7 +3494,7 @@ function OffersTab() {
                               <SelectItem value="withdrawn">Withdrawn</SelectItem>
                             </SelectContent>
                           </Select>
-                          {(o.status === 'issued' || o.status === 'released' || !o.status) && o.candidate?.email && (
+                          {!['declined', 'withdrawn'].includes((o.status ?? 'issued').toLowerCase()) && o.candidate?.email && (
                             <Button
                               type="button"
                               size="sm"
@@ -3818,7 +3832,7 @@ function DocumentationTab() {
       if (docEmailRes.success) {
         toast.success(`Document collection email sent to ${cand.email}.`)
       } else {
-        toast.info(`Document collection request processed: ${docEmailRes.message}`)
+        toast.warning(`Document collection request email notice: ${docEmailRes.message}`)
       }
     } catch (err: any) {
       // Fallback: try sending email directly even if database mutation caught a non-blocking error

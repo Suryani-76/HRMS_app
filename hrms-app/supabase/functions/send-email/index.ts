@@ -93,7 +93,6 @@ async function sendSmtpEmail({ to, subject, html, fromName = 'OKLUT Human Resour
   const normalizedHtml = html
     .replace(/\r\n/g, '\n')
     .replace(/\n/g, '\r\n')
-    .replace(/(^|\r\n)\./g, '$1..')
 
   const plainText = html
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
@@ -101,6 +100,13 @@ async function sendSmtpEmail({ to, subject, html, fromName = 'OKLUT Human Resour
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+
+  const toBase64Wrapped = (input: string) => {
+    const bytes = new TextEncoder().encode(input)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+    return (btoa(bin).match(/.{1,76}/g) || ['']).join('\r\n')
+  }
 
   const message = [
     `Date: ${dateHeader}`,
@@ -115,15 +121,15 @@ async function sendSmtpEmail({ to, subject, html, fromName = 'OKLUT Human Resour
     ``,
     `--${boundary}`,
     `Content-Type: text/plain; charset=utf-8`,
-    `Content-Transfer-Encoding: 8bit`,
+    `Content-Transfer-Encoding: base64`,
     ``,
-    plainText,
+    toBase64Wrapped(plainText),
     ``,
     `--${boundary}`,
     `Content-Type: text/html; charset=utf-8`,
-    `Content-Transfer-Encoding: 8bit`,
+    `Content-Transfer-Encoding: base64`,
     ``,
-    normalizedHtml,
+    toBase64Wrapped(normalizedHtml),
     ``,
     `--${boundary}--`,
     ``,

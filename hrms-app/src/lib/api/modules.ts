@@ -785,17 +785,15 @@ export async function updateInterviewStatus(
         candUpdate.notes = newNotes
       } else if (isF2f) {
         if (isPassed) {
-          candStatus = 'Document Collection'
+          candStatus = 'Face-to-Face Cleared'
           candUpdate.technical_interview_status = 'passed'
           candUpdate.hr_interview_status = 'passed'
           candUpdate.technical_interview_feedback = combinedFeedback || 'Face-to-face round cleared.'
           candUpdate.hr_interview_feedback = combinedFeedback || 'Face-to-face round cleared.'
-          // Ensure tags present for direct document collection unlock after clearing face to face
           const existingNotes = (await supabase.from('candidates').select('notes').eq('id', data.candidate_id).maybeSingle())?.data?.notes || ''
           let newNotes = existingNotes
           if (!newNotes.includes('[FACE_TO_FACE: true]')) newNotes = `${newNotes}\n[FACE_TO_FACE: true]`.trim()
           if (!newNotes.includes('[F2F_PASSED: true]')) newNotes = `${newNotes}\n[F2F_PASSED: true]`.trim()
-          if (!newNotes.includes('[DOCS_REQUESTED: true]')) newNotes = `${newNotes}\n[DOCS_REQUESTED: true]`.trim()
           candUpdate.notes = newNotes
         } else if (isFailed) {
           candStatus = 'Rejected'
@@ -856,7 +854,7 @@ export async function updateInterviewStatus(
 
       const cand = await resolveCandidateContact(data.candidate_id, data.job_opening_id)
       if (cand?.email) {
-        if (isDocCollection || (isF2f && isPassed)) {
+        if (isDocCollection) {
           emailResult = await sendDocsRequiredAlertEmail({
             candidateName: cand.name,
             candidateEmail: cand.email,
@@ -864,7 +862,9 @@ export async function updateInterviewStatus(
             jobTitle: cand.jobTitle,
           })
         } else if (isPassed) {
-          const nextStep = roundLower.includes('screen') || roundLower.includes('exam')
+          const nextStep = isF2f
+            ? 'Document Collection — Our HR team will send you the document collection request next to upload your verification documents in the Candidate Portal.'
+            : roundLower.includes('screen') || roundLower.includes('exam')
             ? 'Technical Interview Round'
             : roundLower.includes('tech')
             ? 'Face-to-Face Interview Round'
@@ -875,7 +875,7 @@ export async function updateInterviewStatus(
             candidateEmail: cand.email,
             referenceId: cand.referenceId,
             jobTitle: cand.jobTitle,
-            roundName: data.round || 'Evaluation Round',
+            roundName: data.round || (isF2f ? 'Face-to-Face Interview' : 'Evaluation Round'),
             nextStep,
             feedback: combinedFeedback || undefined,
           })

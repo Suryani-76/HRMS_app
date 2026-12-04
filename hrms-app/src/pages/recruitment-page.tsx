@@ -2340,7 +2340,7 @@ function InterviewsTab() {
       const rLower = (iv.round || '').toLowerCase()
       const isF2fIv = isFaceToFaceRoundOrMode(iv.mode, iv.round)
 
-      if (statusLower === 'document collection' || (isF2fIv && (statusLower === 'passed' || statusLower === 'completed'))) {
+      if (statusLower === 'document collection') {
         const mailRes = await sendDocsRequiredAlertEmail({
           candidateName: cand.name,
           candidateEmail: cand.email,
@@ -2353,10 +2353,10 @@ function InterviewsTab() {
           toast.warning(`Document collection email notice: ${mailRes.message}`)
         }
       } else if (statusLower === 'passed' || statusLower === 'completed') {
-        const nextStep = rLower.includes('screen') || rLower.includes('exam')
+        const nextStep = isF2fIv
+          ? 'Document Collection — Our HR team will send you the document collection request next to upload your verification documents in the Candidate Portal.'
+          : rLower.includes('screen') || rLower.includes('exam')
           ? 'Technical Interview Round'
-          : isF2fIv
-          ? 'Document Collection & Pre-Offer Verification'
           : rLower.includes('tech')
           ? 'Face-to-Face Interview Round'
           : 'HR Discussion Round'
@@ -2365,14 +2365,14 @@ function InterviewsTab() {
           candidateEmail: cand.email,
           referenceId: refId,
           jobTitle,
-          roundName: iv.round || 'Evaluation Round',
+          roundName: iv.round || (isF2fIv ? 'Face-to-Face Interview' : 'Evaluation Round'),
           nextStep,
           feedback: notes || undefined,
         })
         if (mailRes.success) {
-          toast.success(`Stage cleared email sent to ${cand.email}`)
+          toast.success(`Pass confirmation email sent to ${cand.email}`)
         } else {
-          toast.info(`Stage cleared email notice: ${mailRes.message}`)
+          toast.warning(`Stage cleared email notice: ${mailRes.message}`)
         }
       } else if (statusLower === 'failed') {
         const mailRes = await sendCandidateStatusAlertEmail({
@@ -2385,7 +2385,9 @@ function InterviewsTab() {
           reason: notes || `We regret to inform you that you were not shortlisted following the ${iv.round} round.`,
         })
         if (mailRes.success) {
-          toast.info(`Status update email sent to ${cand.email}`)
+          toast.info(`Rejection update email sent to ${cand.email}`)
+        } else {
+          toast.warning(`Status update email notice: ${mailRes.message}`)
         }
       }
     } catch (mailErr) {

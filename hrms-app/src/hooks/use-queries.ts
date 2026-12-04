@@ -500,7 +500,8 @@ export function useCreateCandidate() {
 export function useUpdateCandidateStatus() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
-    mutationFn: ({ id, status, notes }: { id: string; status: string; notes?: string }) => api.updateCandidateStatus(id, status, notes),
+    mutationFn: ({ id, status, notes, skipEmail }: { id: string; status: string; notes?: string; skipEmail?: boolean }) =>
+      api.updateCandidateStatus(id, status, notes, skipEmail),
     onSuccess: () => { invalidate([queryKeys.candidates, queryKeys.employees, queryKeys.dashboardStats]); toast.success('Candidate updated') },
     onError: toastError,
   })
@@ -527,8 +528,8 @@ export function useCreateInterview() {
 export function useUpdateInterviewStatus() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
-    mutationFn: ({ id, status, feedback, rating, metrics }: { id: string; status: string; feedback?: string; rating?: number; metrics?: Record<string, number> }) =>
-      api.updateInterviewStatus(id, status, feedback, rating, metrics),
+    mutationFn: ({ id, status, feedback, rating, metrics, skipEmail }: { id: string; status: string; feedback?: string; rating?: number; metrics?: Record<string, number>; skipEmail?: boolean }) =>
+      api.updateInterviewStatus(id, status, feedback, rating, metrics, skipEmail),
     onSuccess: () => { invalidate([queryKeys.interviews, queryKeys.candidates]); toast.success('Interview feedback & status saved') },
     onError: toastError,
   })

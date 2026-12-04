@@ -411,7 +411,7 @@ export async function createCandidate(input: {
   return data as Candidate
 }
 
-export async function updateCandidateStatus(id: string, status: string, notes?: string): Promise<Candidate> {
+export async function updateCandidateStatus(id: string, status: string, notes?: string, skipEmail = false): Promise<Candidate> {
   const payload: Record<string, unknown> = {
     status,
     stage: status,
@@ -430,47 +430,49 @@ export async function updateCandidateStatus(id: string, status: string, notes?: 
   if (error) throw error
 
   // Forward email alert to candidate based on the specific stage update
-  try {
-    if (data?.email) {
-      const refId = data.reference_id || data.temp_id || data.id.slice(0, 8).toUpperCase()
-      const jobTitle = (data.job_opening as any)?.title || 'Open Position'
-      const sLower = (status || '').toLowerCase()
+  if (!skipEmail) {
+    try {
+      if (data?.email) {
+        const refId = data.reference_id || data.temp_id || data.id.slice(0, 8).toUpperCase()
+        const jobTitle = (data.job_opening as any)?.title || 'Open Position'
+        const sLower = (status || '').toLowerCase()
 
-      if (sLower === 'document collection' || sLower.includes('collect doc')) {
-        sendDocsRequiredAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          referenceId: refId,
-          jobTitle,
-        }).catch((e) => console.warn('Docs required email notice:', e))
-      } else if (sLower === 'documents verified' || sLower.includes('docs verified') || sLower.includes('docs approved')) {
-        sendDocsApprovedAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          referenceId: refId,
-          jobTitle,
-        }).catch((e) => console.warn('Docs approved email notice:', e))
-      } else if (sLower.includes('offer sent') || sLower.includes('offered')) {
-        sendOfferLetterReleasedAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          referenceId: refId,
-          jobTitle,
-        }).catch((e) => console.warn('Offer letter released email notice:', e))
-      } else {
-        sendCandidateStatusAlertEmail({
-          candidateName: data.name,
-          candidateEmail: data.email,
-          jobTitle,
-          referenceId: refId,
-          dateOfBirth: data.date_of_birth,
-          status,
-          feedback: notes || undefined,
-        }).catch((e) => console.warn('Candidate status email dispatch notice:', e))
+        if (sLower === 'document collection' || sLower.includes('collect doc')) {
+          sendDocsRequiredAlertEmail({
+            candidateName: data.name,
+            candidateEmail: data.email,
+            referenceId: refId,
+            jobTitle,
+          }).catch((e) => console.warn('Docs required email notice:', e))
+        } else if (sLower === 'documents verified' || sLower.includes('docs verified') || sLower.includes('docs approved')) {
+          sendDocsApprovedAlertEmail({
+            candidateName: data.name,
+            candidateEmail: data.email,
+            referenceId: refId,
+            jobTitle,
+          }).catch((e) => console.warn('Docs approved email notice:', e))
+        } else if (sLower.includes('offer sent') || sLower.includes('offered')) {
+          sendOfferLetterReleasedAlertEmail({
+            candidateName: data.name,
+            candidateEmail: data.email,
+            referenceId: refId,
+            jobTitle,
+          }).catch((e) => console.warn('Offer letter released email notice:', e))
+        } else {
+          sendCandidateStatusAlertEmail({
+            candidateName: data.name,
+            candidateEmail: data.email,
+            jobTitle,
+            referenceId: refId,
+            dateOfBirth: data.date_of_birth,
+            status,
+            feedback: notes || undefined,
+          }).catch((e) => console.warn('Candidate status email dispatch notice:', e))
+        }
       }
+    } catch (emailErr) {
+      console.warn('Status change email alert notice:', emailErr)
     }
-  } catch (emailErr) {
-    console.warn('Status change email alert notice:', emailErr)
   }
 
   return data as Candidate
@@ -591,7 +593,7 @@ export async function createInterview(input: {
   try {
     const roundLower = (input.round || '').toLowerCase()
     const modeLower = (input.mode || '').toLowerCase()
-    const isF2f = modeLower.includes('face') || modeLower === 'face_to_face' || roundLower.includes('face to face')
+    const isF2f = modeLower.includes('face') || modeLower === 'face_to_face' || roundLower.includes('face') || roundLower.includes('in-person')
     const isScreening = roundLower.includes('screen') || roundLower.includes('exam') || roundLower.includes('round 1')
     const isHrRound = roundLower.includes('hr')
 
@@ -657,7 +659,8 @@ export async function updateInterviewStatus(
   status: string,
   feedback?: string,
   rating?: number,
-  metrics?: Record<string, number>
+  metrics?: Record<string, number>,
+  skipEmail = false
 ) {
   let combinedFeedback = feedback?.trim() || ''
   if (metrics && Object.keys(metrics).length > 0) {
@@ -694,7 +697,7 @@ export async function updateInterviewStatus(
       }
 
       const modeLower = (data.mode || '').toLowerCase()
-      const isF2f = modeLower.includes('face') || modeLower === 'face_to_face' || roundLower.includes('face to face')
+      const isF2f = modeLower.includes('face') || modeLower === 'face_to_face' || roundLower.includes('face') || roundLower.includes('in-person')
 
       if (isDocCollection) {
         candStatus = 'Document Collection'
@@ -771,11 +774,11 @@ export async function updateInterviewStatus(
         .eq('id', data.candidate_id)
         .maybeSingle()
 
-      if (cand?.email) {
+      if (!skipEmail && cand?.email) {
         const jobTitle = (cand.job_opening as any)?.title || 'Open Position'
         const refId = cand.reference_id || data.candidate_id.slice(0, 8).toUpperCase()
 
-        if (isDocCollection) {
+        if (isDocCollection || (isF2f && isPassed)) {
           sendDocsRequiredAlertEmail({
             candidateName: cand.name,
             candidateEmail: cand.email,
@@ -783,7 +786,7 @@ export async function updateInterviewStatus(
             jobTitle,
           }).catch((e) => console.warn('Docs required email notice after status update:', e))
         } else if (isPassed) {
-          // ANY round passed -> ALWAYS send Stage Cleared email!
+          // ANY non-F2F round passed -> ALWAYS send Stage Cleared email!
           const nextStep = roundLower.includes('screen') || roundLower.includes('exam')
             ? 'Technical Interview Round'
             : roundLower.includes('tech')

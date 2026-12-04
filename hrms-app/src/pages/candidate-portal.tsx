@@ -45,6 +45,7 @@ import {
   Award,
   PartyPopper,
   Video,
+  MapPin,
   AlertTriangle,
   FileText,
   Clock,
@@ -157,7 +158,10 @@ type DbCandidateRow = Candidate & {
 function toMockInterviewFromDb(iv: any): MockInterview {
   let rName = 'Technical Interview'
   const rLower = (iv.round || '').toLowerCase()
-  if (rLower.includes('screen') || rLower.includes('exam') || rLower.includes('round 1')) {
+  const mLower = (iv.mode || '').toLowerCase()
+  if (rLower.includes('face') || rLower.includes('in-person') || mLower.includes('face') || mLower === 'face_to_face') {
+    rName = 'Face-to-Face Interview'
+  } else if (rLower.includes('screen') || rLower.includes('exam') || rLower.includes('round 1')) {
     rName = 'Screening / Online Exam'
   } else if (rLower.includes('hr') || rLower.includes('round 3')) {
     rName = 'HR Interview'
@@ -2156,14 +2160,18 @@ export default function CandidatePortalPage() {
       )
     }
 
-    // 4. Technical / HR round state machine.
+    // 4. Technical / HR / Face-to-Face round state machine.
     const techLabel = 'Technical Interview'
     const hrLabel = 'HR Interview'
+    const f2fLabel = 'Face-to-Face Interview'
     for (const record of interviews) {
-      const isTech = record.round === 'Technical'
-      const isHr = record.round === 'HR'
-      if (!isTech && !isHr) continue
-      const label = isTech ? techLabel : hrLabel
+      const rLowerRec = (record.round || '').toLowerCase()
+      const mLowerRec = (record.mode || '').toLowerCase()
+      const isF2fRec = rLowerRec.includes('face') || rLowerRec.includes('in-person') || mLowerRec.includes('face') || mLowerRec === 'face_to_face'
+      const isTech = !isF2fRec && (record.round === 'Technical' || rLowerRec.includes('tech'))
+      const isHr = !isF2fRec && (record.round === 'HR' || rLowerRec === 'hr' || rLowerRec.includes('hr interview'))
+      if (!isF2fRec && !isTech && !isHr) continue
+      const label = isF2fRec ? f2fLabel : isTech ? techLabel : hrLabel
       const statusNorm = (record.status ?? '').toLowerCase()
 
       if (statusNorm === 'scheduled' && record.reschedule_requested === true && record.reschedule_status === 'pending') {
@@ -2186,7 +2194,9 @@ export default function CandidatePortalPage() {
         push(
           `sched-${record.id}`,
           `${label} Scheduled`,
-          `${label} Scheduled for ${formatLocalTime(record.scheduled_at)}.`,
+          isF2fRec
+            ? `${label} Scheduled for ${formatLocalTime(record.scheduled_at)} at ${record.meeting_link || 'Oklut Office / Corporate Headquarters'}.`
+            : `${label} Scheduled for ${formatLocalTime(record.scheduled_at)}.`,
           'info',
           record.created_at || record.scheduled_at || nowIso
         )
@@ -2194,7 +2204,9 @@ export default function CandidatePortalPage() {
         push(
           `pass-${record.id}`,
           `${label} Cleared`,
-          isTech
+          isF2fRec
+            ? 'Congratulations! You cleared your Face-to-Face Interview. Check the Verification Documents section below once HR sends your collection request.'
+            : isTech
             ? 'Congratulations! You have qualified the Technical Round. Please schedule your slot for the HR Round.'
             : 'Congratulations! You cleared the HR Round. Please review terms and conditions for further steps.',
           'success',
@@ -2205,7 +2217,11 @@ export default function CandidatePortalPage() {
         push(
           `fail-${record.id}`,
           `${label} Result`,
-          isTech ? 'You did not clear the Technical Round.' : 'You did not clear the HR Round.',
+          isF2fRec
+            ? 'You did not clear the Face-to-Face Interview.'
+            : isTech
+            ? 'You did not clear the Technical Round.'
+            : 'You did not clear the HR Round.',
           'warning',
           record.created_at || record.scheduled_at || nowIso,
           false
@@ -2505,34 +2521,53 @@ export default function CandidatePortalPage() {
                 <div className="space-y-4">
                   {interviews
                     .filter((i) => requiresScreeningRound || !((i.round || '').toLowerCase().includes('screen') || (i.round || '').toLowerCase().includes('exam')))
-                    .map(i => (
-                    <div key={i.id} className="p-3.5 border rounded-xl bg-card shadow-sm">
-                      <div className="flex justify-between font-medium items-center">
-                        <span className="font-semibold text-foreground">{i.round}</span>
-                        <StatusPill status={i.status || 'scheduled'} />
-                      </div>
-                      <div className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5">
-                        <CalendarClock className="h-3.5 w-3.5 text-slate-400" />
-                        {formatDateTime(i.scheduled_at)}
-                      </div>
-                      {i.meeting_link && (
-                        <div className="mt-2.5 pt-2.5 border-t flex flex-wrap items-center justify-between gap-2">
-                          <a
-                            href={i.meeting_link.startsWith('http') ? i.meeting_link : `https://${i.meeting_link}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:text-indigo-800 text-xs bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg border border-indigo-200 transition-colors"
-                          >
-                            <Video className="h-3.5 w-3.5" />
-                            {i.round.toLowerCase().includes('screen') || i.round.toLowerCase().includes('exam')
-                              ? 'Launch Assessment / Meeting Link'
-                              : 'Join Meeting Link'}
-                          </a>
-                          <span className="text-[11px] text-muted-foreground font-mono truncate max-w-[200px]">{i.meeting_link}</span>
+                    .map(i => {
+                      const isF2fItem =
+                        (i.mode || '').toLowerCase().includes('face') ||
+                        (i.mode || '').toLowerCase().includes('in-person') ||
+                        (i.round || '').toLowerCase().includes('face') ||
+                        (i.round || '').toLowerCase().includes('in-person')
+                      const displayRoundTitle = isF2fItem ? 'Face-to-Face Interview' : i.round
+
+                      return (
+                        <div key={i.id} className="p-3.5 border rounded-xl bg-card shadow-sm">
+                          <div className="flex justify-between font-medium items-center">
+                            <span className="font-semibold text-foreground">{displayRoundTitle}</span>
+                            <StatusPill status={i.status || 'scheduled'} />
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5">
+                            <CalendarClock className="h-3.5 w-3.5 text-slate-400" />
+                            {formatDateTime(i.scheduled_at)}
+                          </div>
+                          {isF2fItem ? (
+                            <div className="mt-2.5 pt-2.5 border-t flex items-start gap-2 text-xs">
+                              <MapPin className="h-3.5 w-3.5 text-indigo-600 shrink-0 mt-0.5" />
+                              <div className="min-w-0 flex-1 leading-relaxed">
+                                <span className="font-semibold text-foreground">Address: </span>
+                                <span className="text-muted-foreground break-words">
+                                  {i.meeting_link || 'Oklut Office / Corporate Headquarters'}
+                                </span>
+                              </div>
+                            </div>
+                          ) : i.meeting_link ? (
+                            <div className="mt-2.5 pt-2.5 border-t flex flex-wrap items-center justify-between gap-2">
+                              <a
+                                href={i.meeting_link.startsWith('http') ? i.meeting_link : `https://${i.meeting_link}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:text-indigo-800 text-xs bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg border border-indigo-200 transition-colors"
+                              >
+                                <Video className="h-3.5 w-3.5" />
+                                {i.round.toLowerCase().includes('screen') || i.round.toLowerCase().includes('exam')
+                                  ? 'Launch Assessment / Meeting Link'
+                                  : 'Join Meeting Link'}
+                              </a>
+                              <span className="text-[11px] text-muted-foreground font-mono truncate max-w-[200px]">{i.meeting_link}</span>
+                            </div>
+                          ) : null}
                         </div>
-                      )}
-                    </div>
-                  ))}
+                      )
+                    })}
                 </div>
               )}
             </CardContent>
@@ -2560,9 +2595,11 @@ export default function CandidatePortalPage() {
                 ? (candNotesStr.includes('[FACE_TO_FACE: true]') || candStatusNorm.includes('face')
                     ? '🤝 Face-to-Face (In-Person) Track → Direct Document Submission'
                     : '📄 Direct Document Collection Track → Offer Letter')
-                : isFresher
-                  ? 'Online Exam → Technical Interview → HR Interview'
-                  : 'Technical Interview → HR Interview'}
+                : isFaceToFace
+                  ? '🤝 Face-to-Face Interview → Document Collection'
+                  : isFresher
+                    ? 'Online Exam → Technical Interview → HR Interview'
+                    : 'Technical Interview → HR Interview'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -2787,9 +2824,9 @@ export default function CandidatePortalPage() {
                               : 'You are invited for an in-person / face-to-face interview at our office. Once this round is held and cleared by the interview panel, the document verification upload section below will automatically unlock for you.'}
                           </p>
                           {faceToFaceInterview?.scheduled_at && (
-                            <div className="mt-2 p-2.5 bg-white/80 rounded-lg border border-blue-100 flex items-center justify-between text-xs text-blue-950">
+                            <div className="mt-2 p-2.5 bg-white/80 rounded-lg border border-blue-100 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-950">
                               <span><strong>Scheduled Time:</strong> {formatDateTime(faceToFaceInterview.scheduled_at)}</span>
-                              <span><strong>Venue / Location:</strong> {faceToFaceInterview.meeting_link || 'Oklut Corporate Office'}</span>
+                              <span className="break-words"><strong>Venue / Location:</strong> {faceToFaceInterview.meeting_link || 'Oklut Office / Corporate Headquarters'}</span>
                             </div>
                           )}
                         </div>

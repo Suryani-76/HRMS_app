@@ -1632,6 +1632,7 @@ function CandidatesTab() {
                                           id: c.id,
                                           status: 'Document Collection',
                                           notes: updatedNotes,
+                                          skipEmail: true,
                                         })
                                         const mailRes = await sendDocsRequiredAlertEmail({
                                           candidateName: c.name,
@@ -2314,28 +2315,34 @@ function InterviewsTab() {
   const saveFeedback = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!feedbackModal) return
+    const cand = feedbackModal.candidate
+    const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'failed'].includes(feedbackStatus.toLowerCase())
     await updateStatus.mutateAsync({
       id: feedbackModal.id,
       status: feedbackStatus,
       feedback: feedbackText,
       rating: feedbackRating,
       metrics: feedbackMetrics,
+      skipEmail: willSendClientEmail,
     })
 
     // If feedback sets status to document collection or passed, trigger corresponding stage email
     try {
-      const cand = feedbackModal.candidate
       if (cand?.email) {
         const refId = (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase()
         const jobTitle = feedbackModal.job_opening?.title || 'Selected Position'
         const rLower = (feedbackModal.round || '').toLowerCase()
+        const mLower = (feedbackModal.mode || '').toLowerCase()
+        const isF2fModal = rLower.includes('face') || rLower.includes('in-person') || mLower.includes('face') || mLower === 'face_to_face'
         const nextStep = rLower.includes('screen') || rLower.includes('exam')
           ? 'Technical Interview Round'
+          : isF2fModal
+          ? 'Document Collection & Pre-Offer Verification'
           : rLower.includes('tech')
           ? 'Face-to-Face Interview Round'
           : 'HR Discussion Round'
 
-        if (feedbackStatus === 'document collection' || feedbackStatus === 'Document Collection') {
+        if (feedbackStatus.toLowerCase() === 'document collection' || (isF2fModal && feedbackStatus.toLowerCase() === 'passed')) {
           const mailRes = await sendDocsRequiredAlertEmail({
             candidateName: cand.name,
             candidateEmail: cand.email,
@@ -2344,6 +2351,8 @@ function InterviewsTab() {
           })
           if (mailRes.success) {
             toast.success(`Document collection email sent to ${cand.email}`)
+          } else {
+            toast.warning(`Document collection notice: ${mailRes.message}`)
           }
         } else if (feedbackStatus === 'passed') {
           const mailRes = await sendRoundClearedAlertEmail({
@@ -2358,6 +2367,15 @@ function InterviewsTab() {
           if (mailRes.success) {
             toast.success(`Stage cleared email sent to ${cand.email}`)
           }
+        } else if (feedbackStatus === 'failed') {
+          await sendCandidateStatusAlertEmail({
+            candidateName: cand.name,
+            candidateEmail: cand.email,
+            jobTitle,
+            referenceId: refId,
+            status: 'Rejected',
+            feedback: feedbackText || undefined,
+          })
         }
       }
     } catch (mailErr) {
@@ -2375,8 +2393,9 @@ function InterviewsTab() {
       toast.error('Please verify the candidate resume and set status to Pass (Shortlisted) in the Candidates section first.')
       return
     }
-    const isFaceToFace = mode === 'face_to_face'
+    const isFaceToFace = mode === 'face_to_face' || round.toLowerCase().includes('face')
     const effectiveRound = isFaceToFace ? 'Face-to-Face Interview' : round || undefined
+    const effectiveMode = isFaceToFace ? 'face_to_face' : (mode || undefined)
     const isScreeningSchedule = !isFaceToFace && (effectiveRound || '').toLowerCase().includes('screen')
     const clampedScreeningMins = Math.min(
       SCREENING_MAX_DURATION_MINS,
@@ -2389,7 +2408,7 @@ function InterviewsTab() {
       interviewer_id: interviewerId || undefined,
       round: effectiveRound,
       scheduled_at: new Date(scheduledAt).toISOString(),
-      mode: mode || undefined,
+      mode: effectiveMode,
       meeting_link: isFaceToFace
         ? (link || 'Oklut Office / Corporate Headquarters')
         : ((round === 'Screening' ? (examLink || link) : (link || examLink)) || undefined),
@@ -2626,17 +2645,21 @@ function InterviewsTab() {
                         <Select
                           value={i.status ?? 'scheduled'}
                           onValueChange={async (v) => {
-                            updateStatus.mutate({ id: i.id, status: v })
+                            const cand = i.candidate
+                            const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'failed'].includes(v.toLowerCase())
+                            await updateStatus.mutateAsync({ id: i.id, status: v, skipEmail: willSendClientEmail })
                             toast.success(`Updated interview status to ${v}`)
 
                             // Send stage alert email when interview is marked passed/failed/document collection
                             try {
-                              const cand = i.candidate
                               if (cand?.email) {
                                 const refId = (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase()
                                 const jobTitle = i.job_opening?.title || 'Selected Position'
+                                const rLower = (i.round || '').toLowerCase()
+                                const mLower = (i.mode || '').toLowerCase()
+                                const isF2fRow = rLower.includes('face') || rLower.includes('in-person') || mLower.includes('face') || mLower === 'face_to_face'
 
-                                if (v === 'document collection' || v === 'Document Collection') {
+                                if (v.toLowerCase() === 'document collection' || (isF2fRow && v.toLowerCase() === 'passed')) {
                                   const mailRes = await sendDocsRequiredAlertEmail({
                                     candidateName: cand.name,
                                     candidateEmail: cand.email,
@@ -2649,7 +2672,6 @@ function InterviewsTab() {
                                     toast.info(`Document collection notice: ${mailRes.message}`)
                                   }
                                 } else if (v === 'passed') {
-                                  const rLower = (i.round || '').toLowerCase()
                                   const nextStep = rLower.includes('screen') || rLower.includes('exam')
                                     ? 'Technical Interview Round'
                                     : rLower.includes('tech')
@@ -2806,10 +2828,16 @@ function InterviewsTab() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Meeting / Test Link</Label>
+                  <Label>
+                    {(rescheduleModal.mode || '').toLowerCase().includes('face') || (rescheduleModal.round || '').toLowerCase().includes('face')
+                      ? 'Office Location / Venue Address'
+                      : 'Meeting / Test Link'}
+                  </Label>
                   <Input
-                    type="url"
-                    placeholder="https://meet.google.com/xyz-abc or exam link"
+                    type={(rescheduleModal.mode || '').toLowerCase().includes('face') || (rescheduleModal.round || '').toLowerCase().includes('face') ? 'text' : 'url'}
+                    placeholder={(rescheduleModal.mode || '').toLowerCase().includes('face') || (rescheduleModal.round || '').toLowerCase().includes('face')
+                      ? 'e.g. Oklut Inc. Corporate HQ, 4th Floor Conference Room'
+                      : 'https://meet.google.com/xyz-abc or exam link'}
                     value={newLink}
                     onChange={(e) => setNewLink(e.target.value)}
                   />
@@ -2931,6 +2959,7 @@ function InterviewsTab() {
                   value={mode === 'face_to_face' ? 'Face-to-Face Interview' : round}
                   onValueChange={(val) => {
                     if (val === 'Face-to-Face Interview') {
+                      setRound('Face-to-Face Interview')
                       setMode('face_to_face')
                     } else {
                       setRound(val)
@@ -3708,7 +3737,7 @@ function DocumentationTab() {
 
       // Check interview rounds passed & face-to-face / direct docs mode
       const isDirectTrack = notes.includes('[DIRECT_DOCS: true]') || candStatusNorm.includes('document collection')
-      const isF2F = candInterviews.some((i) => (i.mode || '').toLowerCase().includes('face') || (i.round || '').toLowerCase().includes('face to face')) || notes.includes('[FACE_TO_FACE: true]')
+      const isF2F = candInterviews.some((i) => (i.mode || '').toLowerCase().includes('face') || (i.round || '').toLowerCase().includes('face')) || notes.includes('[FACE_TO_FACE: true]')
       const passedInterviews = candInterviews.filter((i) => (i.status || '').toLowerCase() === 'passed')
       const f2fPassed = isF2F && (notes.includes('[F2F_PASSED: true]') || candInterviews.some((i) => ((i.mode || '').toLowerCase().includes('face') || (i.round || '').toLowerCase().includes('face')) && (i.status || '').toLowerCase() === 'passed'))
 
@@ -3801,6 +3830,7 @@ function DocumentationTab() {
         id: cand.id,
         status: 'Document Collection',
         notes: updatedNotes,
+        skipEmail: true,
       })
 
       // Send automated email alert via SMTP

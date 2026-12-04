@@ -30,7 +30,7 @@ export interface PortalInterview {
   candidate_id: string
   job_opening_id: string | null
   interviewer: PortalInterviewer | null
-  round: 'Technical' | 'HR'
+  round: 'Technical' | 'HR' | 'Online Exam' | 'Face-to-Face Interview' | string
   scheduled_at: string | null
   mode: string
   meeting_link: string | null
@@ -354,8 +354,15 @@ const toPortalJob = (row: JobOpening): PortalJobOpening => ({
   },
 })
 
-const normalizePortalRound = (r?: string | null): 'Online Exam' | 'Technical' | 'HR' => {
+const normalizePortalRound = (
+  r?: string | null,
+  mode?: string | null
+): 'Online Exam' | 'Technical' | 'HR' | 'Face-to-Face Interview' => {
   const norm = (r ?? '').toLowerCase()
+  const modeNorm = (mode ?? '').toLowerCase()
+  if (norm.includes('face') || norm.includes('in-person') || modeNorm.includes('face') || modeNorm === 'face_to_face') {
+    return 'Face-to-Face Interview'
+  }
   if (norm.includes('hr')) return 'HR'
   if (norm.includes('screen') || norm.includes('exam') || norm.includes('round 1')) return 'Online Exam'
   return 'Technical'
@@ -381,7 +388,7 @@ const toPortalInterview = (row: any): PortalInterview => {
     interviewer: row.interviewer
       ? { first_name: row.interviewer.first_name, last_name: row.interviewer.last_name }
       : null,
-    round: normalizePortalRound(row.round) as any,
+    round: normalizePortalRound(row.round, row.mode) as any,
     scheduled_at: row.scheduled_at ?? null,
     mode: row.mode ?? 'online',
     meeting_link: row.meeting_link ?? (row as any).exam_link ?? null,

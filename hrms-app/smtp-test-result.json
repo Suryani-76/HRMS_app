@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T15:51:59.801Z",
+  "testedAt": "2026-12-04T16:01:38.233Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+131ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 21:22:04 +0530 ",
+    "[+135ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 21:31:42 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -28,17 +28,102 @@
     "S: 235 Authentication succeeded",
     "C: AUTH OK (235 Authentication succeeded)",
     "C: QUIT",
-    "S: 221 kindle.herosite.pro closing connection"
+    "S: 221 kindle.herosite.pro closing connection",
+    "ERROR: read ECONNRESET"
   ],
   "connected": true,
   "authenticated": true,
   "success": true,
-  "error": null,
+  "error": "Socket Error: read ECONNRESET",
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 131,
-  "totalTimeMs": 247,
+  "connectionTimeMs": 135,
+  "totalTimeMs": 249,
   "recentAuditLogs": [
+    {
+      "id": "6c35ea28-af90-4794-88a5-4bb75f20e749",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-1LNI6B",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T15:59:00.933Z",
+        "subject": "OKLUT - Official Offer Letter Released for Open Position",
+        "messageId": "<1796399940180.xdgxxta@oklut.com>"
+      },
+      "created_at": "2026-12-04T15:59:05.809944+00:00"
+    },
+    {
+      "id": "0a35c61a-7c8f-4763-bc34-661d31bdedfb",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-1LNI6B",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T15:58:17.870Z",
+        "subject": "OKLUT Recruitment - Documents Approved for Selected Position",
+        "messageId": "<1796399897118.nwsmzxf@oklut.com>"
+      },
+      "created_at": "2026-12-04T15:58:22.777368+00:00"
+    },
+    {
+      "id": "e8531f5c-05cc-4316-9c04-3940d361aa5c",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-1LNI6B",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T15:54:22.157Z",
+        "subject": "OKLUT Recruitment - Document Verification for Selected Position",
+        "messageId": "<1796399661422.g5n19b7@oklut.com>"
+      },
+      "created_at": "2026-12-04T15:54:27.034448+00:00"
+    },
+    {
+      "id": "65fdfca2-6b24-4d97-8f64-43334d2c2d64",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-1LNI6B",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T15:54:02.754Z",
+        "subject": "🏆 Stage Cleared: You passed Face-to-Face Interview (Selected Position) — OKLUT",
+        "messageId": "<1796399642096.2x2opn3@oklut.com>"
+      },
+      "created_at": "2026-12-04T15:54:07.651389+00:00"
+    },
+    {
+      "id": "edfe4b3f-25b5-4e74-b003-d67bfca63b4e",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-1LNI6B",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T15:53:20.045Z",
+        "subject": "OKLUT Interview Scheduled - Face-to-Face Interview (Open Position)",
+        "messageId": "<1796399599268.u4eyoac@oklut.com>"
+      },
+      "created_at": "2026-12-04T15:53:24.940163+00:00"
+    },
+    {
+      "id": "200ffae9-d340-4c22-98d9-0040b9c955aa",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-1LNI6B",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T15:53:18.543Z",
+        "subject": "OKLUT Recruitment - Profile Shortlisted for Open Position",
+        "messageId": "<1796399597874.lsaepmo@oklut.com>"
+      },
+      "created_at": "2026-12-04T15:53:23.439598+00:00"
+    },
     {
       "id": "e19d39a3-07fa-44a0-85f5-290d2be9a475",
       "action": "EMAIL_SENT",
@@ -94,86 +179,6 @@
         "messageId": "<1796396507294.b0qug5u@oklut.com>"
       },
       "created_at": "2026-12-04T15:01:52.899301+00:00"
-    },
-    {
-      "id": "008ed04e-d8ee-4f2c-a996-e820459922dc",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-3RVVBL",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T14:59:44.460Z",
-        "subject": "OKLUT Recruitment - Profile Shortlisted for Open Position"
-      },
-      "created_at": "2026-12-04T14:59:49.641978+00:00"
-    },
-    {
-      "id": "0abbf9da-0539-40c8-9019-7a2eab48f57d",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-3RVVBL",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T14:59:43.268Z",
-        "subject": "OKLUT Recruitment - Profile Shortlisted for Position"
-      },
-      "created_at": "2026-12-04T14:59:48.155943+00:00"
-    },
-    {
-      "id": "652f39ff-73f9-4195-ac84-3409258d7b4f",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-3RVVBL",
-        "channel": "vite-local-smtp",
-        "sent_at": "2026-12-04T14:55:31.858Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)",
-        "messageId": "<1796396131095.1z4bfcj@oklut.com>"
-      },
-      "created_at": "2026-12-04T14:55:36.731179+00:00"
-    },
-    {
-      "id": "c4b4af69-b305-450e-bd03-07cc4a5a8eca",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-FFAGT1",
-        "channel": "vite-local-smtp",
-        "sent_at": "2026-12-04T14:38:54.102Z",
-        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)",
-        "messageId": "<1796395133379.6e3odfd@oklut.com>"
-      },
-      "created_at": "2026-12-04T14:38:59.022856+00:00"
-    },
-    {
-      "id": "14d1789b-ac6e-4be9-817d-4bdc737417aa",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-MQ2QIK",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T14:05:17.178Z",
-        "subject": "OKLUT Interview Scheduled - Face-to-Face Interview (Open Position)"
-      },
-      "created_at": "2026-12-04T14:05:22.003272+00:00"
-    },
-    {
-      "id": "f9fcec7f-4da7-4842-9c9e-08188ffd5100",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudasuryani@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-MQ2QIK",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T14:03:42.801Z",
-        "subject": "OKLUT Recruitment - Profile Shortlisted for Open Position"
-      },
-      "created_at": "2026-12-04T14:03:47.632062+00:00"
     }
   ]
 }

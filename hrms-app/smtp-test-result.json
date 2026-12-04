@@ -1,5 +1,5 @@
 {
-  "testedAt": "2026-12-04T14:49:12.546Z",
+  "testedAt": "2026-12-04T14:56:52.137Z",
   "config": {
     "host": "kindle.herosite.pro",
     "port": 465,
@@ -7,8 +7,8 @@
     "passConfigured": true
   },
   "steps": [
-    "[+202ms] TLS Connected to kindle.herosite.pro:465",
-    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 20:19:17 +0530 ",
+    "[+145ms] TLS Connected to kindle.herosite.pro:465",
+    "S: 220-kindle.herosite.pro ESMTP Exim 4.100.2 #2 Fri, 04 Dec 2026 20:26:56 +0530 ",
     "S: 220-We do not authorize the use of this system to transport unsolicited, ",
     "S: 220 and/or bulk e-mail.",
     "C: EHLO localhost",
@@ -28,18 +28,31 @@
     "S: 235 Authentication succeeded",
     "C: AUTH OK (235 Authentication succeeded)",
     "C: QUIT",
-    "S: 221 kindle.herosite.pro closing connection",
-    "ERROR: read ECONNRESET"
+    "S: 221 kindle.herosite.pro closing connection"
   ],
   "connected": true,
   "authenticated": true,
   "success": true,
-  "error": "Socket Error: read ECONNRESET",
+  "error": null,
   "serverBanner": "220 and/or bulk e-mail.",
   "authResponse": "235 Authentication succeeded",
-  "connectionTimeMs": 202,
-  "totalTimeMs": 330,
+  "connectionTimeMs": 145,
+  "totalTimeMs": 264,
   "recentAuditLogs": [
+    {
+      "id": "652f39ff-73f9-4195-ac84-3409258d7b4f",
+      "action": "EMAIL_SENT",
+      "details": {
+        "to": "goudasuryani@gmail.com",
+        "from": "hr@oklut.com",
+        "refId": "CAND-3RVVBL",
+        "channel": "vite-local-smtp",
+        "sent_at": "2026-12-04T14:55:31.858Z",
+        "subject": "Welcome to OKLUT — Application Received & Portal Credentials (Open Position)",
+        "messageId": "<1796396131095.1z4bfcj@oklut.com>"
+      },
+      "created_at": "2026-12-04T14:55:36.731179+00:00"
+    },
     {
       "id": "c4b4af69-b305-450e-bd03-07cc4a5a8eca",
       "action": "EMAIL_SENT",
@@ -157,19 +170,6 @@
         "subject": "OKLUT Recruitment - Profile Shortlisted for Position"
       },
       "created_at": "2026-12-04T13:11:53.050961+00:00"
-    },
-    {
-      "id": "f1e37bb1-76cd-48aa-9eb5-300e0fce8c35",
-      "action": "EMAIL_SENT",
-      "details": {
-        "to": "goudamanaswi@gmail.com",
-        "from": "hr@oklut.com",
-        "refId": "CAND-SBOUZH",
-        "channel": "supabase-edge-function",
-        "sent_at": "2026-12-04T13:09:07.094Z",
-        "subject": "🔄 Interview Rescheduled: Face-to-Face Interview (SAP Ariba SLP Techno-Functional Consultant) — OKLUT"
-      },
-      "created_at": "2026-12-04T13:09:11.942764+00:00"
     }
   ]
 }

@@ -333,8 +333,8 @@ export async function submitEmployeeBankDetail(
       id: existing.id,
       status: statusToSet,
       rejection_reason: statusToSet === 'rejected' ? input.rejection_reason : undefined,
-      verified_by: statusToSet === 'verified' ? (input.verified_by || existing.verified_by || 'HR Admin') : existing.verified_by,
-      verified_at: statusToSet === 'verified' ? (input.verified_at || existing.verified_at || now) : existing.verified_at,
+      verified_by: statusToSet === 'verified' ? (input.verified_by || existing.verified_by || 'HR Admin') : undefined,
+      verified_at: statusToSet === 'verified' ? (input.verified_at || existing.verified_at || now) : undefined,
       submitted_at: existing.submitted_at || now,
       updated_at: now,
     }

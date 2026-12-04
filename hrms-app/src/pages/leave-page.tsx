@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   CalendarClock,
   Loader2,
@@ -105,6 +105,7 @@ function ApplyLeaveDialog({
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [reason, setReason] = useState('')
+  const isSubmittingRef = useRef(false)
 
   const days = durationMode === 'half'
     ? (singleDate ? 0.5 : 0)
@@ -112,6 +113,7 @@ function ApplyLeaveDialog({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSubmittingRef.current || apply.isPending) return
     const finalStart = durationMode === 'half' ? singleDate : start
     const finalEnd = durationMode === 'half' ? singleDate : end
     if (!typeId) {
@@ -127,14 +129,15 @@ function ApplyLeaveDialog({
       return
     }
 
-    const sessionText = durationMode === 'half'
-      ? (halfSession === 'first_half' ? 'First Half (9:30 AM to 1:30 PM)' : 'Second Half (2:30 PM to 6:30 PM)')
-      : ''
-    const formattedReason = durationMode === 'half'
-      ? `[Half Day: ${sessionText}] ${reason.trim()}`
-      : reason.trim()
-
+    isSubmittingRef.current = true
     try {
+      const sessionText = durationMode === 'half'
+        ? (halfSession === 'first_half' ? 'First Half (9:30 AM to 1:30 PM)' : 'Second Half (2:30 PM to 6:30 PM)')
+        : ''
+      const formattedReason = durationMode === 'half'
+        ? `[Half Day: ${sessionText}] ${reason.trim()}`
+        : reason.trim()
+
       await apply.mutateAsync({
         employee_id: employeeId || '',
         leave_type_id: typeId,
@@ -148,28 +151,29 @@ function ApplyLeaveDialog({
         is_half_day: durationMode === 'half',
         half_day_session: durationMode === 'half' ? halfSession : undefined,
       })
+
+      const halfDayNotice = durationMode === 'half' ? ` (${sessionText})` : ''
+      if (isAdmin) {
+        toast.success(`Leave recorded and automatically approved ✓${halfDayNotice}`)
+      } else if (isHrOrManager) {
+        toast.success(`Leave request submitted! Routed to Admin / CEO (ceo@oklut.com) for approval.${halfDayNotice}`)
+      } else {
+        toast.success(`Leave request submitted to HR / Manager for approval.${halfDayNotice}`)
+      }
+
+      onOpenChange(false)
+      setDurationMode('full')
+      setHalfSession('first_half')
+      setSingleDate('')
+      setTypeId('')
+      setStart('')
+      setEnd('')
+      setReason('')
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to submit leave request. Please try again.')
-      return
+      toast.error(err?.message || 'Failed to submit leave request')
+    } finally {
+      isSubmittingRef.current = false
     }
-
-    const halfDayNotice = durationMode === 'half' ? ` (${sessionText})` : ''
-    if (isAdmin) {
-      toast.success(`Leave recorded and automatically approved ✓${halfDayNotice}`)
-    } else if (isHrOrManager) {
-      toast.success(`Leave request submitted! Routed to Admin / CEO (ceo@oklut.com) for approval.${halfDayNotice}`)
-    } else {
-      toast.success(`Leave request submitted to HR / Manager for approval.${halfDayNotice}`)
-    }
-
-    onOpenChange(false)
-    setDurationMode('full')
-    setHalfSession('first_half')
-    setSingleDate('')
-    setTypeId('')
-    setStart('')
-    setEnd('')
-    setReason('')
   }
 
   return (
@@ -891,8 +895,8 @@ export default function LeavePage() {
   const { data: allRequests = [] } = useLeaveRequests({ status: 'pending' })
   const pendingCount = allRequests.length
 
-  // Resolve current authenticated employee ID for personal leave & balances
-  const effectiveEmployeeId = employee?.id || user?.employee_id || user?.id || ''
+  // Only use current authenticated employee ID - never hijack other employees
+  const effectiveEmployeeId = employee?.id || user?.employee_id || ''
   const isHrOrManager = isManager || Boolean(user?.role?.name === 'HR' || user?.role?.name === 'Admin' || user?.role?.name === 'Manager')
 
   return (

@@ -31,7 +31,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useTheme } from '@/components/providers/theme-provider'
 import {
   ClipboardList,
   UserSearch,
@@ -50,8 +49,6 @@ import {
   FileText,
   Clock,
   ArrowRight,
-  Sun,
-  Moon,
   Bell,
   LogOut,
   Info,
@@ -425,21 +422,8 @@ function mapDbCandidateToSnapshot(row: DbCandidateRow): PortalSnapshot | null {
 
 
 // ============================================================================
-// Top navigation — theme toggle, notifications, sign out
+// Top navigation — notifications, sign out
 // ============================================================================
-function ThemeToggle() {
-  const { theme, setTheme } = useTheme()
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-      aria-label="Toggle theme"
-    >
-      {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-    </Button>
-  )
-}
 
 interface NotificationItem {
   id: string
@@ -2385,7 +2369,6 @@ export default function CandidatePortalPage() {
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00A3FF] to-indigo-700 dark:from-sky-400 dark:to-indigo-200">Candidate Portal</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <ThemeToggle />
             </div>
           </div>
         </header>
@@ -2459,7 +2442,6 @@ export default function CandidatePortalPage() {
             <span className="hidden sm:inline text-foreground">Candidate Portal</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <ThemeToggle />
             <NotificationBell notifications={notifications} onMarkAllRead={handleMarkAllAsRead} onMarkAsRead={handleMarkAsRead} />
             <Button variant="outline" size="sm" onClick={handleSignOut}>
               <LogOut className="mr-1.5 h-4 w-4" /> Sign Out

@@ -622,8 +622,12 @@ export function useUpdateOfferStatus() {
     onSuccess: (data, vars) => {
       invalidate([queryKeys.offers, queryKeys.candidates])
       const mail = (data as any)?.emailResult
-      if ((vars.status === 'issued' || vars.status === 'released') && mail?.success) {
-        toast.success('Offer updated & offer letter email sent')
+      if (mail?.success) {
+        toast.success(
+          vars.status === 'issued' || vars.status === 'released'
+            ? 'Offer updated & offer letter email sent'
+            : `Offer updated to ${vars.status} & notification email sent`
+        )
       } else if (mail && !mail.success) {
         toast.warning(`Offer updated, email notice: ${mail.message}`)
       } else {

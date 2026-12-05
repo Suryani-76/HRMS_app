@@ -8,6 +8,7 @@ import { Briefcase, Plus, Loader2, Pencil, Trash2, CalendarClock, FileText, Mail
 import {
   sendCandidateApplicationEmail,
   sendCandidateStatusAlertEmail,
+  sendInterviewScheduledAlertEmail,
   sendRoundClearedAlertEmail,
   getEffectivePortalUrl,
   broadcastJobOpeningToEmployees,
@@ -2342,7 +2343,7 @@ function InterviewsTab() {
     const cand = iv.candidate
     if (!cand?.email) return
     const statusLower = nextStatus.toLowerCase()
-    if (!['document collection', 'passed', 'completed', 'failed'].includes(statusLower)) return
+    if (!['document collection', 'passed', 'completed', 'failed', 'cancelled', 'scheduled'].includes(statusLower)) return
 
     try {
       const refId = (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase()
@@ -2372,8 +2373,8 @@ function InterviewsTab() {
           : rLower.includes('screen') || rLower.includes('exam')
           ? 'Technical Interview Round'
           : rLower.includes('tech')
-          ? 'Face-to-Face Interview Round'
-          : 'HR Discussion Round'
+          ? 'HR Interview Round'
+          : 'Document Collection'
         const mailRes = await sendRoundClearedAlertEmail({
           candidateName: cand.name,
           candidateEmail: cand.email,
@@ -2402,6 +2403,37 @@ function InterviewsTab() {
           toast.info(`Rejection update email sent to ${cand.email}`)
         } else {
           toast.warning(`Status update email notice: ${mailRes.message}`)
+        }
+      } else if (statusLower === 'cancelled') {
+        const mailRes = await sendCandidateStatusAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          jobTitle,
+          referenceId: refId,
+          status: 'Interview Cancelled',
+          reason: notes || `Your ${iv.round || 'scheduled'} interview has been cancelled. Our HR team will reach out with further updates.`,
+        })
+        if (mailRes.success) {
+          toast.info(`Cancellation email sent to ${cand.email}`)
+        } else {
+          toast.warning(`Cancellation email notice: ${mailRes.message}`)
+        }
+      } else if (statusLower === 'scheduled') {
+        const mailRes = await sendInterviewScheduledAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: refId,
+          dateOfBirth: (cand as any).date_of_birth || undefined,
+          jobTitle,
+          roundName: iv.round || (isF2fIv ? 'Face-to-Face Interview' : 'Interview'),
+          scheduledAt: iv.scheduled_at,
+          mode: iv.mode || (isF2fIv ? 'face_to_face' : 'online'),
+          meetingLink: iv.meeting_link || undefined,
+        })
+        if (mailRes.success) {
+          toast.success(`Interview schedule email sent to ${cand.email}`)
+        } else {
+          toast.warning(`Schedule email notice: ${mailRes.message}`)
         }
       }
     } catch (mailErr) {
@@ -2645,7 +2677,7 @@ function InterviewsTab() {
                           value={i.status ?? 'scheduled'}
                           onValueChange={async (v) => {
                             const cand = i.candidate
-                            const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'completed', 'failed'].includes(v.toLowerCase())
+                            const willSendClientEmail = Boolean(cand?.email) && ['document collection', 'passed', 'completed', 'failed', 'cancelled', 'scheduled'].includes(v.toLowerCase())
                             await updateStatus.mutateAsync({ id: i.id, status: v, skipEmail: willSendClientEmail })
                             toast.success(`Updated interview status to ${v}`)
 

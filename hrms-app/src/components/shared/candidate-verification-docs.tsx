@@ -955,10 +955,57 @@ export function CandidateDocumentsAdminViewer({
       candidateEmail
     )
     setSubmission(updated)
-    if (updated.status === 'verified') {
-      onVerifiedChange?.()
-    }
     toast.success('Document marked as verified and approved.')
+
+    if (updated.status === 'verified') {
+      if (onVerifiedChange) {
+        onVerifiedChange()
+      } else {
+        try {
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidateId)
+          let query = supabase.from('candidates').select('notes, status')
+          if (isUuid) {
+            query = query.eq('id', candidateId)
+          } else if (candidateEmail) {
+            query = query.eq('email', candidateEmail)
+          }
+          const { data: cand } = await query.maybeSingle()
+          if (cand) {
+            const cleanNotes = (cand.notes || '').replace(/\[DOCS_VERIFIED:\s*(true|false)\]/gi, '').trim()
+            const newNotes = cleanNotes ? `${cleanNotes}\n[DOCS_VERIFIED: true]` : '[DOCS_VERIFIED: true]'
+            const updatePayload: Record<string, any> = { notes: newNotes, updated_at: new Date().toISOString() }
+            if (!cand.status?.toLowerCase().includes('offer') && cand.status !== 'hired') {
+              updatePayload.status = 'Documents Verified'
+            }
+            await supabase
+              .from('candidates')
+              .update(updatePayload)
+              .eq(isUuid ? 'id' : 'email', isUuid ? candidateId : candidateEmail)
+          }
+        } catch (err) {
+          console.warn('DB candidate single-verify sync note:', err)
+        }
+
+        if (candidateEmail) {
+          try {
+            const { sendDocsApprovedAlertEmail } = await import('@/lib/api/email')
+            const mailRes = await sendDocsApprovedAlertEmail({
+              candidateName: candidate.name || 'Candidate',
+              candidateEmail: candidateEmail,
+              referenceId: candidate.reference_id || candidate.temp_id || candidate.id?.slice(0, 8)?.toUpperCase(),
+              jobTitle: candidate.job_opening?.title || 'Open Position',
+            })
+            if (mailRes.success) {
+              toast.success(`Documents approved email sent to ${candidateEmail}`)
+            } else {
+              toast.warning(`Documents approved email notice: ${mailRes.message}`)
+            }
+          } catch (e) {
+            console.warn('sendDocsApprovedAlertEmail trigger error:', e)
+          }
+        }
+      }
+    }
   }
 
   const handleOpenReject = (doc: CandidateVerificationDoc) => {
@@ -984,16 +1031,20 @@ export function CandidateDocumentsAdminViewer({
     // Send email alert to candidate about document rejection / re-upload request
     try {
       if (candidateEmail) {
-        import('@/lib/api/email').then(({ sendCandidateStatusAlertEmail }) => {
-          sendCandidateStatusAlertEmail({
-            candidateName: candidate.name || 'Candidate',
-            candidateEmail: candidateEmail,
-            referenceId: candidate.reference_id || candidate.temp_id || candidate.id?.slice(0, 8)?.toUpperCase(),
-            jobTitle: candidate.job_opening?.title || 'Open Position',
-            status: 'Action Required: Re-upload Verification Documents',
-            reason: `Your submitted document "${rejectDialogDoc.title}" requires re-upload. Note: ${rejectReason.trim()}`,
-          }).catch((err) => console.warn('Docs reject email notice:', err))
+        const { sendCandidateStatusAlertEmail } = await import('@/lib/api/email')
+        const mailRes = await sendCandidateStatusAlertEmail({
+          candidateName: candidate.name || 'Candidate',
+          candidateEmail: candidateEmail,
+          referenceId: candidate.reference_id || candidate.temp_id || candidate.id?.slice(0, 8)?.toUpperCase(),
+          jobTitle: candidate.job_opening?.title || 'Open Position',
+          status: 'Action Required: Re-upload Verification Documents',
+          reason: `Your submitted document "${rejectDialogDoc.title}" requires re-upload. Note: ${rejectReason.trim() || 'Re-upload requested by HR.'}`,
         })
+        if (mailRes.success) {
+          toast.info(`Re-upload request email sent to ${candidateEmail}`)
+        } else {
+          toast.warning(`Re-upload email notice: ${mailRes.message}`)
+        }
       }
     } catch (e) {
       console.warn('sendCandidateStatusAlertEmail trigger error:', e)
@@ -1104,16 +1155,24 @@ export function CandidateDocumentsAdminViewer({
 
       // Send status email alert
       if (candidateEmail) {
-        import('@/lib/api/email').then(({ sendCandidateStatusAlertEmail }) => {
-          sendCandidateStatusAlertEmail({
+        try {
+          const { sendCandidateStatusAlertEmail } = await import('@/lib/api/email')
+          const mailRes = await sendCandidateStatusAlertEmail({
             candidateName: candidate.name || 'Candidate',
             candidateEmail: candidateEmail,
             referenceId: candidate.reference_id || candidate.temp_id || candidate.id?.slice(0, 8)?.toUpperCase(),
             jobTitle: candidate.job_opening?.title || 'Open Position',
             status: 'Rejected',
             reason: 'Document verification was unsuccessful or documents did not meet criteria.',
-          }).catch((err) => console.warn('Docs rejected candidate status email notice:', err))
-        })
+          })
+          if (mailRes.success) {
+            toast.info(`Rejection email sent to ${candidateEmail}`)
+          } else {
+            toast.warning(`Rejection email notice: ${mailRes.message}`)
+          }
+        } catch (err) {
+          console.warn('Docs rejected candidate status email notice:', err)
+        }
       }
     } catch (err) {
       console.warn('DB candidate reject error:', err)

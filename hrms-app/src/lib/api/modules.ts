@@ -880,6 +880,8 @@ export async function updateInterviewStatus(
       const isDocCollection = statusLower === 'document collection' || statusLower.includes('document')
       const isPassed = statusLower === 'passed' || statusLower === 'completed' || isDocCollection
       const isFailed = statusLower === 'failed'
+      const isCancelled = statusLower === 'cancelled'
+      const isScheduled = statusLower === 'scheduled'
       const isF2f = isFaceToFaceRoundOrMode(data.mode, data.round)
 
       const cand = await resolveCandidateContact(data.candidate_id, data.job_opening_id)
@@ -897,8 +899,8 @@ export async function updateInterviewStatus(
             : roundLower.includes('screen') || roundLower.includes('exam')
             ? 'Technical Interview Round'
             : roundLower.includes('tech')
-            ? 'Face-to-Face Interview Round'
-            : 'HR Discussion Round'
+            ? 'HR Interview Round'
+            : 'Document Collection'
 
           emailResult = await sendRoundClearedAlertEmail({
             candidateName: cand.name,
@@ -918,6 +920,28 @@ export async function updateInterviewStatus(
             jobTitle: cand.jobTitle,
             status: 'Rejected',
             feedback: combinedFeedback || undefined,
+          })
+        } else if (isCancelled) {
+          emailResult = await sendCandidateStatusAlertEmail({
+            candidateName: cand.name,
+            candidateEmail: cand.email,
+            referenceId: cand.referenceId,
+            dateOfBirth: cand.dateOfBirth,
+            jobTitle: cand.jobTitle,
+            status: 'Interview Cancelled',
+            reason: combinedFeedback || `Your ${data.round || 'scheduled'} interview has been cancelled. Our HR team will reach out with further updates.`,
+          })
+        } else if (isScheduled) {
+          emailResult = await sendInterviewScheduledAlertEmail({
+            candidateName: cand.name,
+            candidateEmail: cand.email,
+            referenceId: cand.referenceId,
+            dateOfBirth: cand.dateOfBirth,
+            jobTitle: cand.jobTitle,
+            roundName: data.round || (isF2f ? 'Face-to-Face Interview' : 'Interview'),
+            scheduledAt: data.scheduled_at,
+            mode: data.mode || (isF2f ? 'face_to_face' : 'online'),
+            meetingLink: data.meeting_link || undefined,
           })
         }
       }
@@ -1250,30 +1274,44 @@ export async function updateOfferStatus(
   if (error) throw error
 
   let emailResult: EmailDispatchResult | undefined
-  if (status === 'issued' || status === 'released') {
-    try {
-      if (data?.candidate_id) {
+  const statusNorm = (status || '').trim().toLowerCase()
+  try {
+    if (data?.candidate_id) {
+      if (statusNorm === 'issued' || statusNorm === 'released') {
         await supabase
           .from('candidates')
           .update({ status: 'offered', stage: 'Offer Sent', updated_at: new Date().toISOString() })
           .eq('id', data.candidate_id)
+      } else if (statusNorm === 'accepted') {
+        await supabase
+          .from('candidates')
+          .update({ status: 'Hired', stage: 'Hired', updated_at: new Date().toISOString() })
+          .eq('id', data.candidate_id)
+      } else if (statusNorm === 'declined' || statusNorm === 'withdrawn') {
+        const nextStage = statusNorm === 'declined' ? 'Offer Declined' : 'Offer Withdrawn'
+        await supabase
+          .from('candidates')
+          .update({ status: nextStage, stage: nextStage, updated_at: new Date().toISOString() })
+          .eq('id', data.candidate_id)
       }
-    } catch {}
+    }
+  } catch {}
 
-    try {
-      const candJoin = Array.isArray((data as any)?.candidate) ? (data as any).candidate[0] : (data as any)?.candidate
-      const cand = candJoin?.email
-        ? {
-            name: candJoin.name || 'Candidate',
-            email: candJoin.email.trim(),
-            referenceId: candJoin.reference_id || candJoin.temp_id || '',
-            jobTitle: candJoin.job_opening?.title || 'Open Position',
-          }
-        : data?.candidate_id
-          ? await resolveCandidateContact(data.candidate_id, data.job_opening_id)
-          : null
+  try {
+    const candJoin = Array.isArray((data as any)?.candidate) ? (data as any).candidate[0] : (data as any)?.candidate
+    const cand = candJoin?.email
+      ? {
+          name: candJoin.name || 'Candidate',
+          email: candJoin.email.trim(),
+          referenceId: candJoin.reference_id || candJoin.temp_id || '',
+          jobTitle: candJoin.job_opening?.title || 'Open Position',
+        }
+      : data?.candidate_id
+        ? await resolveCandidateContact(data.candidate_id, data.job_opening_id)
+        : null
 
-      if (cand?.email) {
+    if (cand?.email) {
+      if (statusNorm === 'issued' || statusNorm === 'released') {
         emailResult = await sendOfferLetterReleasedAlertEmail({
           candidateName: cand.name,
           candidateEmail: cand.email,
@@ -1282,11 +1320,40 @@ export async function updateOfferStatus(
           salaryOffered: data.salary_offered,
           joiningDate: data.joining_date,
         })
+      } else if (statusNorm === 'accepted') {
+        emailResult = await sendCandidateStatusAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: cand.referenceId,
+          jobTitle: cand.jobTitle,
+          status: 'Hired',
+        })
+      } else if (statusNorm === 'declined' || statusNorm === 'withdrawn') {
+        const label = statusNorm === 'declined' ? 'Offer Declined' : 'Offer Withdrawn'
+        emailResult = await sendCandidateStatusAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: cand.referenceId,
+          jobTitle: cand.jobTitle,
+          status: label,
+          reason:
+            statusNorm === 'withdrawn'
+              ? 'The employment offer has been withdrawn by our hiring team.'
+              : 'We have recorded that the employment offer was declined.',
+        })
+      } else {
+        emailResult = await sendCandidateStatusAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: cand.referenceId,
+          jobTitle: cand.jobTitle,
+          status: `Offer ${status}`,
+        })
       }
-    } catch (mailErr: any) {
-      console.warn('Offer status update email notice:', mailErr)
-      emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch offer letter email' }
     }
+  } catch (mailErr: any) {
+    console.warn('Offer status update email notice:', mailErr)
+    emailResult = { success: false, message: mailErr?.message || 'Failed to dispatch offer status email' }
   }
 
   return { ...(data as Offer), emailResult }

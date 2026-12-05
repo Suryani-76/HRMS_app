@@ -3911,25 +3911,32 @@ function DocumentationTab() {
         updatedNotes = `${updatedNotes}\n[DOCS_VERIFIED: true]`.trim()
       }
 
-      await updateCandidateStatus.mutateAsync({
-        id: cand.id,
-        status: 'Documents Verified',
-        notes: updatedNotes,
-        skipEmail: true,
-      })
+      try {
+        await updateCandidateStatus.mutateAsync({
+          id: cand.id,
+          status: 'Documents Verified',
+          notes: updatedNotes,
+          skipEmail: true,
+        })
+      } catch (dbErr) {
+        console.warn('Documents verified status sync warning:', dbErr)
+      }
 
-      // Send documents approved alert email
-      const mailRes = await sendDocsApprovedAlertEmail({
-        candidateName: cand.name,
-        candidateEmail: cand.email,
-        jobTitle: cand.job_opening?.title || 'Selected Position',
-        referenceId: (cand as any).reference_id || (cand as any).temp_id,
-      })
+      // Always dispatch documents approved alert email even if DB status sync warned
+      const candEmail = (cand?.email || '').trim()
+      if (candEmail) {
+        const mailRes = await sendDocsApprovedAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: candEmail,
+          jobTitle: cand.job_opening?.title || 'Selected Position',
+          referenceId: (cand as any).reference_id || (cand as any).temp_id || cand.id?.slice(0, 8)?.toUpperCase(),
+        })
 
-      if (mailRes.success) {
-        toast.success(`Verification documents approved for ${cand.name}! Status updated to "Documents Verified" and confirmation email sent.`)
-      } else {
-        toast.warning(`Documents approved for ${cand.name}, email notice: ${mailRes.message}`)
+        if (mailRes.success) {
+          toast.success(`Verification documents approved for ${cand.name}! Confirmation email sent to ${candEmail}.`)
+        } else {
+          toast.warning(`Documents approved for ${cand.name}, email notice: ${mailRes.message}`)
+        }
       }
     } catch (err: any) {
       console.error(err)

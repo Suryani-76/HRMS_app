@@ -1242,9 +1242,11 @@ export async function updateCandidateDocVerification(
   status: 'verified' | 'rejected',
   notes?: string,
   verifiedBy?: string,
-  email?: string
+  email?: string,
+  isExperienced?: boolean,
+  candidateNotes?: string
 ): Promise<CandidateDocSubmission> {
-  const current = getCandidateVerificationDocs(candidateId, email)
+  const current = getCandidateVerificationDocs(candidateId, email, Boolean(isExperienced), candidateNotes)
   const now = new Date().toISOString()
 
   const updatedDocs = current.documents.map((d) => {
@@ -1388,7 +1390,7 @@ export async function releaseOfferLetterForCandidate(
 
       const { data: oData } = await supabase
         .from('offers')
-        .select('salary, joining_date, bond_terms')
+        .select('salary_offered, joining_date')
         .eq('candidate_id', candidateId)
         .maybeSingle()
       offerRow = oData
@@ -1405,7 +1407,7 @@ export async function releaseOfferLetterForCandidate(
         candidateEmail: candEmail,
         referenceId: refId,
         jobTitle,
-        salaryOffered: offerRow?.salary || undefined,
+        salaryOffered: offerRow?.salary_offered || undefined,
         joiningDate: offerRow?.joining_date || undefined,
         releasedBy,
       })

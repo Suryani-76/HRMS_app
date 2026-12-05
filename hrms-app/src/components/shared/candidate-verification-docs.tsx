@@ -952,7 +952,9 @@ export function CandidateDocumentsAdminViewer({
       'verified',
       'Verified by HR/Admin',
       'HR Admin',
-      candidateEmail
+      candidateEmail,
+      isExperienced,
+      candidateNotes
     )
     setSubmission(updated)
     toast.success('Document marked as verified and approved.')

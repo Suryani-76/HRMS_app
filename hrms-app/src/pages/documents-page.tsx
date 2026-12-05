@@ -66,8 +66,10 @@ import {
   detectDocumentFormatFromFile,
   groupDocumentsByProject,
   filterProjectGroups,
+  filterVisibleDocuments,
   type ProjectDocumentGroup,
 } from '@/lib/api/projectDocuments'
+import { isProjectAssignedToEmployee } from '@/pages/projects-page'
 import type { Document, Project } from '@/lib/database.types'
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -127,10 +129,12 @@ async function triggerFileDownload(fileUrl: string, docName?: string) {
 function DocumentCard({
   doc,
   showEmployee,
+  canDelete = true,
   onDelete,
 }: {
   doc: Document
   showEmployee?: boolean
+  canDelete?: boolean
   onDelete: (id: string) => void
 }) {
   const ext = doc.file_url?.split('?')[0].split('.').pop()?.toUpperCase() ?? 'FILE'
@@ -194,6 +198,7 @@ function DocumentCard({
               <Download className="h-3.5 w-3.5" />
             </Button>
           )}
+          {canDelete && (
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button
@@ -223,6 +228,7 @@ function DocumentCard({
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
+          )}
         </div>
       </div>
     </div>
@@ -235,6 +241,7 @@ function ProjectGroupCard({
   group,
   projects,
   isManager,
+  currentEmployeeId,
   expanded,
   onToggle,
   onDelete,
@@ -243,6 +250,7 @@ function ProjectGroupCard({
   group: ProjectDocumentGroup
   projects: Project[]
   isManager: boolean
+  currentEmployeeId?: string
   expanded: boolean
   onToggle: () => void
   onDelete: (id: string) => void
@@ -379,7 +387,8 @@ function ProjectGroupCard({
                 <DocumentCard
                   key={doc.id}
                   doc={doc}
-                  showEmployee={isManager}
+                  showEmployee={true}
+                  canDelete={isManager || doc.employee_id === currentEmployeeId}
                   onDelete={onDelete}
                 />
               ))}
@@ -646,7 +655,7 @@ function UploadDialog({
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function DocumentsPage() {
-  const { isManager, employee } = useAuth()
+  const { isManager, employee, user } = useAuth()
   const { data: documents = [], isLoading: docsLoading } = useDocuments()
   const { data: employees = [] } = useEmployees()
   const { data: projects = [], isLoading: projLoading } = useProjects()
@@ -665,22 +674,17 @@ export default function DocumentsPage() {
   const [viewMode, setViewMode] = useState<'projects' | 'all'>('projects')
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set())
 
-  // ── Employee's projects (only those they're a member of, for non-managers) ──
+  // ── Employee's projects (assigned Head, Lead, or Team Member for non-managers) ──
   const myProjects = useMemo(() => {
     if (isManager) return projects
-    if (!employee) return []
-    return projects.filter((p) =>
-      p.project_head_id === employee.id ||
-      p.team_lead_id === employee.id ||
-      p.members?.some((m) => m.employee_id === employee.id && m.assignment_status === 'Active')
-    )
-  }, [projects, employee, isManager])
+    if (!employee && !user) return []
+    return projects.filter((p) => isProjectAssignedToEmployee(p, employee, user))
+  }, [projects, employee, user, isManager])
 
-  // ── Documents to show ──
+  // ── Documents to show (personal uploads + all documents belonging to assigned projects) ──
   const visibleDocs = useMemo(() => {
-    if (isManager) return documents
-    return employee ? documents.filter((d) => d.employee_id === employee.id) : documents
-  }, [documents, employee, isManager])
+    return filterVisibleDocuments(documents, myProjects, employee?.id, isManager)
+  }, [documents, myProjects, employee?.id, isManager])
 
   // ── Group documents by project ──
   const { projectGroups, generalDocuments } = useMemo(
@@ -921,6 +925,7 @@ export default function DocumentsPage() {
                       group={group}
                       projects={myProjects}
                       isManager={isManager}
+                      currentEmployeeId={employee?.id}
                       expanded={expandedProjects.has(group.projectId)}
                       onToggle={() => toggleProject(group.projectId)}
                       onDelete={(id) => del.mutate(id)}
@@ -990,7 +995,8 @@ export default function DocumentsPage() {
                     <DocumentCard
                       key={doc.id}
                       doc={doc}
-                      showEmployee={isManager}
+                      showEmployee={isManager || Boolean(doc.project_id)}
+                      canDelete={isManager || doc.employee_id === employee?.id}
                       onDelete={(id) => del.mutate(id)}
                     />
                   ))}

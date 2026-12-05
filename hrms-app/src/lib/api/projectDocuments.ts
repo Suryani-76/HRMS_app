@@ -182,6 +182,32 @@ export function mergeAndEnrichDocuments(remoteDocs: Document[], employeeId?: str
   return list
 }
 
+export function filterVisibleDocuments(
+  documents: Document[],
+  assignedProjects: Project[],
+  employeeId?: string,
+  isManager?: boolean
+): Document[] {
+  if (isManager) return documents
+
+  const projectIds = new Set(assignedProjects.map((p) => p.id))
+  const projectCodes = new Set(
+    assignedProjects.map((p) => p.project_code?.trim().toLowerCase()).filter(Boolean) as string[]
+  )
+  const projectNames = new Set(
+    assignedProjects.map((p) => p.project_name?.trim().toLowerCase()).filter(Boolean) as string[]
+  )
+
+  return documents.filter((doc) => {
+    if (employeeId && doc.employee_id === employeeId) return true
+    const meta = extractDocumentProject(doc)
+    if (meta.projectId && projectIds.has(meta.projectId)) return true
+    if (meta.projectCode && projectCodes.has(meta.projectCode.trim().toLowerCase())) return true
+    if (meta.projectName && projectNames.has(meta.projectName.trim().toLowerCase())) return true
+    return false
+  })
+}
+
 export function groupDocumentsByProject(
   documents: Document[],
   projects: Project[]

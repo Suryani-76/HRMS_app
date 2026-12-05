@@ -428,16 +428,12 @@ export default function ProjectsPage() {
       return
     }
 
-    // Role check: Is current user Project Head or HR/Admin?
-    const isHead = employee?.id === statusUpdateProject.project_head_id
-    const isLead = employee?.id === statusUpdateProject.team_lead_id
-    if (!isHROrAdmin && !isHead && !isLead) {
-      toast.error('Only assigned Project Heads, Team Leads, or HR/Admin may submit updates.')
+    // Role check: HR/Admin, Project Head, Team Lead, or assigned Team Member may update project status
+    const isAssigned = isProjectAssignedToEmployee(statusUpdateProject, employee, user)
+    if (!isHROrAdmin && !isAssigned) {
+      toast.error('Only assigned Project Heads, Team Leads, Team Members, or HR/Admin may update project status.')
       return
     }
-    const isOfficialAuth = isHROrAdmin || isHead
-
-    const updateType = isOfficialAuth ? 'Official' : 'Team Lead Report'
 
     await submitStatusMutation.mutateAsync({
       project_id: statusUpdateProject.id,
@@ -451,7 +447,7 @@ export default function ProjectsPage() {
       delay_reason: updateDelayReason.trim() || undefined,
       next_steps: updateNextSteps.trim() || undefined,
       expected_completion_date: updateExpEndDate || undefined,
-      update_type: updateType,
+      update_type: 'Official',
       updated_by: employee?.id,
     })
 
@@ -986,27 +982,8 @@ export default function ProjectsPage() {
                   filteredProjects.map((p) => {
                     const statusInfo = getStatusBadge(p.status)
                     const StatusIcon = statusInfo.icon
-                    const candidateIds = new Set<string>()
-                    if (employee?.id) candidateIds.add(String(employee.id).trim().toLowerCase())
-                    if (user?.employee_id) candidateIds.add(String(user.employee_id).trim().toLowerCase())
-                    if (user?.id) candidateIds.add(String(user.id).trim().toLowerCase())
-
-                    const candidateEmails = new Set<string>()
-                    if (employee?.email) candidateEmails.add(employee.email.trim().toLowerCase())
-                    if (user?.email) candidateEmails.add(user.email.trim().toLowerCase())
-
-                    const isHead =
-                      (p.project_head_id && candidateIds.has(String(p.project_head_id).trim().toLowerCase())) ||
-                      (p.project_head?.id && candidateIds.has(String(p.project_head.id).trim().toLowerCase())) ||
-                      (p.project_head?.email && candidateEmails.has(p.project_head.email.trim().toLowerCase()))
-
-                    const isLead =
-                      (p.team_lead_id && candidateIds.has(String(p.team_lead_id).trim().toLowerCase())) ||
-                      (p.team_lead?.id && candidateIds.has(String(p.team_lead.id).trim().toLowerCase())) ||
-                      (p.team_lead?.email && candidateEmails.has(p.team_lead.email.trim().toLowerCase()))
-
-                    const canUpdateStatus = isHROrAdmin || isHead || isLead
-                    const isOfficialAuth = isHROrAdmin || isHead
+                    const isAssigned = isProjectAssignedToEmployee(p, employee, user)
+                    const canUpdateStatus = isHROrAdmin || isAssigned
                     const isOverdue =
                       p.status !== 'Completed' &&
                       p.status !== 'Cancelled' &&
@@ -1176,7 +1153,7 @@ export default function ProjectsPage() {
                                 className="h-8 gap-1 text-xs"
                               >
                                 <History className="h-3.5 w-3.5" />
-                                {isOfficialAuth ? 'Update Status' : 'Report'}
+                                Update Status
                               </Button>
                             )}
 
@@ -1540,45 +1517,17 @@ export default function ProjectsPage() {
           {statusUpdateProject && (
             <div className="space-y-4 py-2">
               {/* Responsibility & Role Notice */}
-              {(() => {
-                const candidateIds = new Set<string>()
-                if (employee?.id) candidateIds.add(String(employee.id).trim().toLowerCase())
-                if (user?.employee_id) candidateIds.add(String(user.employee_id).trim().toLowerCase())
-                if (user?.id) candidateIds.add(String(user.id).trim().toLowerCase())
-                const candidateEmails = new Set<string>()
-                if (employee?.email) candidateEmails.add(employee.email.trim().toLowerCase())
-                if (user?.email) candidateEmails.add(user.email.trim().toLowerCase())
-
-                const isHead =
-                  (statusUpdateProject.project_head_id && candidateIds.has(String(statusUpdateProject.project_head_id).trim().toLowerCase())) ||
-                  (statusUpdateProject.project_head?.id && candidateIds.has(String(statusUpdateProject.project_head.id).trim().toLowerCase())) ||
-                  (statusUpdateProject.project_head?.email && candidateEmails.has(statusUpdateProject.project_head.email.trim().toLowerCase()))
-                const isOfficial = isHROrAdmin || isHead
-
-                return (
-                  <div
-                    className={`p-3 rounded-lg border text-xs flex items-start gap-2.5 ${
-                      isOfficial
-                        ? 'bg-blue-50/70 border-blue-200 text-blue-900 dark:bg-blue-950/40 dark:border-blue-800 dark:text-blue-200'
-                        : 'bg-amber-50/70 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200'
-                    }`}
-                  >
-                    <Info className="h-4 w-4 shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold">
-                        {isOfficial
-                          ? 'Official Status Authority (Project Head / HR Admin)'
-                          : 'Team Lead Progress Report (Advisory)'}
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed">
-                        {isOfficial
-                          ? 'Your submission will update the official status, progress percentage, and milestone history of this project.'
-                          : 'As Team Lead, your progress report will be recorded in the audit history for accountability, but will not overwrite the official status.'}
-                      </p>
-                    </div>
+              <div className="p-3 rounded-lg border text-xs flex items-start gap-2.5 bg-blue-50/70 border-blue-200 text-blue-900 dark:bg-blue-950/40 dark:border-blue-800 dark:text-blue-200">
+                <Info className="h-4 w-4 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold">
+                    Project Status Update (Project Head / Team Lead / Team Member / HR)
                   </div>
-                )
-              })()}
+                  <p className="mt-0.5 text-[11px] leading-relaxed">
+                    Your submission will immediately update the project status, progress percentage, and milestone history, and notify HR.
+                  </p>
+                </div>
+              </div>
 
               {/* Status and Progress Percentage */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -1134,13 +1134,16 @@ export async function submitProjectStatusUpdate(input: CreateStatusUpdateInput):
     }
 
     try {
-      await supabase.from('projects').update({
+      const { error: projErr } = await supabase.from('projects').update({
         status: updatedProject.status,
         progress_percentage: updatedProject.progress_percentage,
         expected_end_date: updatedProject.expected_end_date,
         actual_completion_date: updatedProject.actual_completion_date,
         updated_at: now,
       }).eq('id', project.id)
+      if (projErr) {
+        console.warn('Supabase project status update warning:', projErr.message)
+      }
     } catch (e) {
       // ignore
     }
@@ -1271,23 +1274,28 @@ async function sendProjectAssignmentNotifications(project: Project, members: Pro
 
 async function sendStatusChangeNotifications(project: Project, update: ProjectStatusUpdate) {
   try {
-    // Notify HR / Admins when project becomes At Risk or On Hold
-    if (update.new_status === 'At Risk' || update.new_status === 'On Hold') {
+    // Notify HR / Admins on critical status alerts and general status changes
+    if (update.new_status === 'At Risk' || update.new_status === 'On Hold' || update.new_status === 'Cancelled') {
       await supabase.from('notifications').insert({
         type: 'warning',
         title: `Project ${project.project_code} Marked as ${update.new_status}`,
-        message: `Project "${project.project_name}" status changed to ${update.new_status}. Delay reason: ${update.delay_reason || update.blockers || 'None specified'}.`,
+        message: `Project "${project.project_name}" status changed from ${update.previous_status} to ${update.new_status}. Reason: ${update.delay_reason || update.blockers || 'None specified'}.`,
         link: '/projects',
         is_read: false,
       })
-    }
-
-    // Notify when project is completed
-    if (update.new_status === 'Completed') {
+    } else if (update.new_status === 'Completed') {
       await supabase.from('notifications').insert({
         type: 'success',
         title: `Project ${project.project_code} Completed!`,
-        message: `Project "${project.project_name}" has been marked 100% completed by the Project Head.`,
+        message: `Project "${project.project_name}" has been marked 100% completed.`,
+        link: '/projects',
+        is_read: false,
+      })
+    } else if (update.previous_status !== update.new_status) {
+      await supabase.from('notifications').insert({
+        type: 'info',
+        title: `Project ${project.project_code} Status Updated: ${update.new_status}`,
+        message: `Project "${project.project_name}" status changed from ${update.previous_status} to ${update.new_status} (${update.new_progress}% progress).`,
         link: '/projects',
         is_read: false,
       })

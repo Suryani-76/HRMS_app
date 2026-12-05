@@ -52,8 +52,21 @@ export function Topbar({ onMenuClick }: TopbarProps) {
       loadLoc()
       setActiveSimMode(getSimulatedLocationMode())
     }
+    const handleGpsRefreshed = (e: Event) => {
+      const detail = (e as CustomEvent<GeoLocationData>).detail
+      if (detail) {
+        setCurrentLoc(detail)
+        setActiveSimMode(getSimulatedLocationMode())
+      } else {
+        loadLoc()
+      }
+    }
     window.addEventListener('oklut-location-mode-changed', handleLocChange)
-    return () => window.removeEventListener('oklut-location-mode-changed', handleLocChange)
+    window.addEventListener('oklut-gps-refreshed', handleGpsRefreshed)
+    return () => {
+      window.removeEventListener('oklut-location-mode-changed', handleLocChange)
+      window.removeEventListener('oklut-gps-refreshed', handleGpsRefreshed)
+    }
   }, [loadLoc])
 
   const isOffice = useMemo(() => {
@@ -61,17 +74,17 @@ export function Topbar({ onMenuClick }: TopbarProps) {
     if (activeSimMode === 'office') return true
     if (activeSimMode === 'wfh') return false
 
-    // 2. Today's attendance punch status
+    // 2. Live geolocation detection takes precedence when available
+    if (currentLoc) {
+      return currentLoc.isOfficeLocation
+    }
+
+    // 3. Today's attendance punch status fallback
     if (todayNotes.includes('Mode: Office Premises') || todayNotes.includes('is_office: true')) {
       return true
     }
     if (todayNotes.includes('Mode: WFH')) {
       return false
-    }
-
-    // 3. Live geolocation detection
-    if (currentLoc) {
-      return currentLoc.isOfficeLocation
     }
 
     return false

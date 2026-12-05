@@ -34,6 +34,7 @@ import {
   calculateCumulativeLoginHours,
 } from '@/lib/attendance-sessions'
 import { useAuth } from '@/features/auth/auth-context'
+import { toast } from 'sonner'
 
 interface TodayAttendanceCardProps {
   employeeId: string
@@ -70,19 +71,37 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
   const [dialogLocation, setDialogLocation] = useState<any>(null)
   const [, setPermissionState] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown')
 
-  const refreshLocation = useCallback(async () => {
+  const refreshLocation = useCallback(async (manual = false) => {
     setLocating(true)
     setLocationError(null)
     try {
-      const loc = await getCurrentGeoLocation()
+      const loc = await getCurrentGeoLocation({ forceRefresh: manual })
       setCurrentLocation(loc)
+      window.dispatchEvent(new CustomEvent('oklut-gps-refreshed', { detail: loc }))
+      if (manual) {
+        const distLabel = typeof loc.distanceFromOfficeMeters === 'number'
+          ? ` (${loc.distanceFromOfficeMeters >= 1000 ? `${(loc.distanceFromOfficeMeters / 1000).toFixed(1)} km` : `${loc.distanceFromOfficeMeters}m`} from office)`
+          : ''
+        toast.success(
+          loc.isOfficeLocation
+            ? `Location updated: Office Premises${distLabel}`
+            : `Location updated: WFH · ${loc.city || 'Outside Office'}${distLabel}`
+        )
+      }
     } catch (err: any) {
       console.warn('GPS location acquisition error:', err)
       try {
-        const fallback = await getNetworkIpLocation()
+        const fallback = await getNetworkIpLocation(manual)
         setCurrentLocation(fallback)
+        window.dispatchEvent(new CustomEvent('oklut-gps-refreshed', { detail: fallback }))
+        if (manual) {
+          toast.info(`Location updated via network fallback: ${fallback.workMode}`)
+        }
       } catch {
         setLocationError(err?.message || 'Unable to detect GPS position.')
+        if (manual) {
+          toast.error('Unable to refresh location. Please check browser location permissions.')
+        }
       }
     } finally {
       setLocating(false)
@@ -472,8 +491,8 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
                       {currentLocation ? (
                         <span className={`font-bold ${currentLocation.isOfficeLocation ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
                           {currentLocation.isOfficeLocation
-                            ? '🏢 In Office Premises (17°27\'00.6"N 78°23\'13.2"E)'
-                            : '🏠 WFH (Work From Home · Outside Office Geofence)'}
+                            ? `🏢 In Office Premises (${currentLocation.latitude.toFixed(4)}°N, ${currentLocation.longitude.toFixed(4)}°E)`
+                            : `🏠 WFH (${currentLocation.city || 'Outside Office Geofence'} · ${currentLocation.latitude.toFixed(4)}°N, ${currentLocation.longitude.toFixed(4)}°E)`}
                         </span>
                       ) : locating ? (
                         <span className="text-slate-400 italic">Detecting device GPS...</span>
@@ -498,9 +517,10 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
                     </Badge>
                   )}
                   <Button
+                    type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={refreshLocation}
+                    onClick={() => refreshLocation(true)}
                     disabled={locating}
                     className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
                     title="Refresh GPS location"

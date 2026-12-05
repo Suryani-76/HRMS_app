@@ -36,7 +36,7 @@ export const OFFICE_LOCATIONS = [
     name: 'Office Premises (Hyderabad HQ)',
     latitude: 17.450167,
     longitude: 78.387000,
-    radiusMeters: 3000, // 3000 meters geofence radius covering Hitec City / Madhapur tech hub
+    radiusMeters: 500, // 500 meters geofence radius around Office Premises
   },
 ]
 
@@ -117,8 +117,8 @@ export function evaluateOfficeGeofence(
     }
   }
 
-  // Account for GPS/WiFi accuracy margin of error (up to 2000m)
-  const margin = accuracy ? Math.min(accuracy, 2000) : 0
+  // Account for modest GPS accuracy margin of error (up to 150m)
+  const margin = accuracy ? Math.min(accuracy, 150) : 0
   const isOffice = minDistance <= (matchedOffice.radiusMeters + margin)
   const workMode: 'Office Premises' | 'WFH' = isOffice ? 'Office Premises' : 'WFH'
 
@@ -213,10 +213,13 @@ export async function reverseGeocode(
 /**
  * Fast network/IP Geolocation (zero permission prompt required, instant fallback)
  */
-export async function getNetworkIpLocation(): Promise<GeoLocationData> {
+export async function getNetworkIpLocation(forceRefresh = false): Promise<GeoLocationData> {
   // Try BigDataCloud
   try {
-    const res = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client')
+    const bdcUrl = forceRefresh
+      ? `https://api.bigdatacloud.net/data/reverse-geocode-client?_t=${Date.now()}`
+      : 'https://api.bigdatacloud.net/data/reverse-geocode-client'
+    const res = await fetch(bdcUrl)
     if (res.ok) {
       const d = await res.json()
       const lat = Number(d.latitude)
@@ -225,8 +228,9 @@ export async function getNetworkIpLocation(): Promise<GeoLocationData> {
         const city = d.city || d.locality || 'Hyderabad'
         const state = d.principalSubdivision || 'Telangana'
         const country = d.countryName || 'India'
-        const geofence = evaluateOfficeGeofence(lat, lng, 1500)
+        const geofence = evaluateOfficeGeofence(lat, lng)
 
+        // IP geolocation is ISP/city-level, never grant Office Premises without verified GPS
         return {
           latitude: Number(lat.toFixed(6)),
           longitude: Number(lng.toFixed(6)),
@@ -240,9 +244,9 @@ export async function getNetworkIpLocation(): Promise<GeoLocationData> {
           state,
           country,
           postalCode: d.postcode || '',
-          isOfficeLocation: geofence.isOffice,
+          isOfficeLocation: false,
           distanceFromOfficeMeters: geofence.distanceMeters,
-          workMode: geofence.workMode,
+          workMode: 'WFH',
           mapUrl: formatGoogleMapsUrl(lat, lng),
           source: 'ip-fallback',
         }
@@ -252,7 +256,10 @@ export async function getNetworkIpLocation(): Promise<GeoLocationData> {
 
   // Try GeoJS
   try {
-    const res2 = await fetch('https://get.geojs.io/v1/ip/geo.json')
+    const geoUrl = forceRefresh
+      ? `https://get.geojs.io/v1/ip/geo.json?_t=${Date.now()}`
+      : 'https://get.geojs.io/v1/ip/geo.json'
+    const res2 = await fetch(geoUrl)
     if (res2.ok) {
       const d2 = await res2.json()
       const lat = parseFloat(d2.latitude)
@@ -261,7 +268,7 @@ export async function getNetworkIpLocation(): Promise<GeoLocationData> {
         const city = d2.city || 'Hyderabad'
         const state = d2.region || 'Telangana'
         const country = d2.country || 'India'
-        const geofence = evaluateOfficeGeofence(lat, lng, 1500)
+        const geofence = evaluateOfficeGeofence(lat, lng)
 
         return {
           latitude: Number(lat.toFixed(6)),
@@ -275,9 +282,9 @@ export async function getNetworkIpLocation(): Promise<GeoLocationData> {
           city,
           state,
           country,
-          isOfficeLocation: geofence.isOffice,
+          isOfficeLocation: false,
           distanceFromOfficeMeters: geofence.distanceMeters,
-          workMode: geofence.workMode,
+          workMode: 'WFH',
           mapUrl: formatGoogleMapsUrl(lat, lng),
           source: 'ip-fallback',
         }
@@ -285,28 +292,33 @@ export async function getNetworkIpLocation(): Promise<GeoLocationData> {
     }
   } catch {}
 
-  // Last cached fallback or default tech center
-  const cached = getLastCachedLocation()
-  if (cached) return cached
+  // Cached fallback (skipped when forceRefresh is requested)
+  if (!forceRefresh) {
+    const cached = getLastCachedLocation()
+    if (cached) return cached
+  }
 
-  const defaultGeofence = evaluateOfficeGeofence(17.450167, 78.387000)
+  // Safe remote default when all location providers are unreachable (never falsely report Office Premises)
+  const fallbackLat = 17.385044
+  const fallbackLng = 78.486671
+  const fallbackGeofence = evaluateOfficeGeofence(fallbackLat, fallbackLng)
   return {
-    latitude: 17.450167,
-    longitude: 78.387000,
-    accuracy: 50,
+    latitude: fallbackLat,
+    longitude: fallbackLng,
+    accuracy: 2500,
     altitude: null,
     heading: null,
     speed: null,
     timestamp: new Date().toISOString(),
-    address: 'Office Premises, 17°27\'00.6"N 78°23\'13.2"E, Hyderabad, Telangana, India',
+    address: 'Outside Office Geofence (Location Unverified)',
     city: 'Hyderabad',
     state: 'Telangana',
     country: 'India',
-    isOfficeLocation: defaultGeofence.isOffice,
-    distanceFromOfficeMeters: defaultGeofence.distanceMeters,
-    workMode: defaultGeofence.workMode,
-    mapUrl: formatGoogleMapsUrl(17.450167, 78.387000),
-    source: 'cached',
+    isOfficeLocation: false,
+    distanceFromOfficeMeters: fallbackGeofence.distanceMeters,
+    workMode: 'WFH',
+    mapUrl: formatGoogleMapsUrl(fallbackLat, fallbackLng),
+    source: 'ip-fallback',
   }
 }
 
@@ -328,9 +340,17 @@ export function getLastCachedLocation(): GeoLocationData | null {
  * 2. Checks device browser position with sensible timeout and fallback.
  * 3. If browser times out or permission is pending, returns accurate network IP location.
  */
-export async function getCurrentGeoLocation(): Promise<GeoLocationData> {
-  // Check for test simulation mode first
-  const simMode = getSimulatedLocationMode()
+export async function getCurrentGeoLocation(options?: { forceRefresh?: boolean }): Promise<GeoLocationData> {
+  const forceRefresh = Boolean(options?.forceRefresh)
+  if (forceRefresh && typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(STORAGE_LAST_LOCATION_KEY)
+      localStorage.removeItem(SIMULATED_LOCATION_KEY)
+    } catch {}
+  }
+
+  // Check for test simulation mode first (only when not forcing a live GPS refresh)
+  const simMode = forceRefresh ? 'auto' : getSimulatedLocationMode()
   if (simMode === 'office') {
     const lat = 17.450167
     const lng = 78.387000
@@ -429,9 +449,9 @@ export async function getCurrentGeoLocation(): Promise<GeoLocationData> {
         reject(err)
       },
       {
-        enableHighAccuracy: false, // Fast WiFi positioning first
+        enableHighAccuracy: forceRefresh,
         timeout: 6000,
-        maximumAge: 30000,
+        maximumAge: forceRefresh ? 0 : 30000,
       }
     )
   })
@@ -441,10 +461,10 @@ export async function getCurrentGeoLocation(): Promise<GeoLocationData> {
   const timeoutFallback = new Promise<GeoLocationData>((resolve) => {
     setTimeout(async () => {
       try {
-        const netLoc = await getNetworkIpLocation()
+        const netLoc = await getNetworkIpLocation(forceRefresh)
         resolve(netLoc)
       } catch {
-        resolve(getLastCachedLocation() || getNetworkIpLocation())
+        resolve((!forceRefresh && getLastCachedLocation()) || getNetworkIpLocation(forceRefresh))
       }
     }, 3800)
   })
@@ -454,7 +474,7 @@ export async function getCurrentGeoLocation(): Promise<GeoLocationData> {
     return result
   } catch (err) {
     // On any rejection, gracefully fallback to network IP location
-    return getNetworkIpLocation()
+    return getNetworkIpLocation(forceRefresh)
   }
 }
 

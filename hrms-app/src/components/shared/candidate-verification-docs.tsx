@@ -1052,12 +1052,17 @@ export function CandidateDocumentsAdminViewer({
     if (!onVerifiedChange && candidateEmail) {
       try {
         const { sendDocsApprovedAlertEmail } = await import('@/lib/api/email')
-        await sendDocsApprovedAlertEmail({
+        const mailRes = await sendDocsApprovedAlertEmail({
           candidateName: candidate.name || 'Candidate',
           candidateEmail: candidateEmail,
           referenceId: candidate.reference_id || candidate.temp_id || candidate.id?.slice(0, 8)?.toUpperCase(),
           jobTitle: candidate.job_opening?.title || 'Open Position',
         })
+        if (mailRes.success) {
+          toast.success(`Documents approved email sent to ${candidateEmail}`)
+        } else {
+          toast.warning(`Documents approved email notice: ${mailRes.message}`)
+        }
       } catch (e) {
         console.warn('sendDocsApprovedAlertEmail trigger error:', e)
       }

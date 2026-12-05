@@ -1,0 +1,41 @@
+name: Drain Email Queue
+
+# Production is a static GitHub Pages site with no backend, so this scheduled
+# job periodically asks the Supabase Edge Function to flush queued (EMAIL_PENDING)
+# emails. The client also drains on app load, but this runs even with no users online.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drain-emails
+  cancel-in-progress: false
+
+jobs:
+  drain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger send-email drain
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || vars.VITE_SUPABASE_URL || 'https://qwygpcovmlobcmwcptvz.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY || 'sb_publishable_gAOufq0KVS9ugonSUIC8cA_i5DAtaII' }}
+        run: |
+          set -euo pipefail
+          http_code=$(curl -sS -o response.json -w "%{http_code}" \
+            -X POST "$SUPABASE_URL/functions/v1/send-email" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"drain":true,"limit":10}')
+          echo "HTTP $http_code"
+          cat response.json || true
+          echo
+          if [ "$http_code" -ge 500 ]; then
+            echo "Drain endpoint returned a server error" >&2
+            exit 1
+          fi

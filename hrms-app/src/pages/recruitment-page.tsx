@@ -2354,7 +2354,7 @@ function InterviewsTab() {
       const rLower = (iv.round || '').toLowerCase()
       const isF2fIv = isFaceToFaceRoundOrMode(iv.mode, iv.round)
 
-      if (statusLower === 'document collection') {
+      if (statusLower === 'document collection' || (!isF2fIv && (statusLower === 'passed' || statusLower === 'completed') && (rLower.includes('hr') || rLower.includes('round 3')))) {
         const mailRes = await sendDocsRequiredAlertEmail({
           candidateName: cand.name,
           candidateEmail: cand.email,

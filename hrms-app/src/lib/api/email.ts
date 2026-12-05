@@ -545,21 +545,79 @@ async function recordEmailAuditSent(params: {
   } catch {}
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (err) => {
+        clearTimeout(timer)
+        reject(err)
+      },
+    )
+  })
+}
+
+let lastQueueDrainAt = 0
+let queueDrainInFlight: Promise<{ success: boolean; message: string }> | null = null
+
+/**
+ * Ask the server-side worker to flush any queued (EMAIL_PENDING) emails.
+ * Safe to call often: it is throttled and de-duplicated client side.
+ */
+export async function drainPendingEmails(force = false): Promise<{ success: boolean; message: string }> {
+  const now = Date.now()
+  if (!force && now - lastQueueDrainAt < 120_000) {
+    return { success: true, message: 'drain skipped (recently ran)' }
+  }
+  if (queueDrainInFlight) return queueDrainInFlight
+
+  lastQueueDrainAt = now
+  queueDrainInFlight = (async () => {
+    try {
+      const { data, error } = await withTimeout(
+        supabase.functions.invoke('send-email', { body: { drain: true } }),
+        30_000,
+        'drainPendingEmails',
+      )
+      if (error) return { success: false, message: error.message }
+      return { success: Boolean(data?.success), message: data?.message ?? 'drain complete' }
+    } catch (err) {
+      return { success: false, message: err instanceof Error ? err.message : String(err) }
+    } finally {
+      queueDrainInFlight = null
+    }
+  })()
+
+  return queueDrainInFlight
+}
+
 async function tryLocalSmtpEndpoint(
   endpoint: string,
   params: { to: string; subject: string; html: string; refId?: string; alertType: string; channel: string }
 ): Promise<{ success: boolean; message: string } | null> {
   try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: params.to,
-        subject: params.subject,
-        html: params.html,
-        refId: params.refId,
-      }),
-    })
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    let res: Response
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          to: params.to,
+          subject: params.subject,
+          html: params.html,
+          refId: params.refId,
+        }),
+      })
+    } finally {
+      clearTimeout(timer)
+    }
     if (res.ok) {
       const json = await res.json()
       if (json?.success) {
@@ -589,18 +647,23 @@ async function trySupabaseEdgeEmail(params: {
   alertType: string
 }): Promise<{ success: boolean; message: string } | null> {
   try {
-    const { data: edgeData, error: edgeError } = await supabase.functions.invoke('send-email', {
-      body: {
-        to: params.to,
-        fromName: DEFAULT_SENDER_NAME,
-        subject: params.subject,
-        html: params.html,
-        refId: params.refId,
-      },
-    })
+    const { data: edgeData, error: edgeError } = await withTimeout(
+      supabase.functions.invoke('send-email', {
+        body: {
+          to: params.to,
+          fromName: DEFAULT_SENDER_NAME,
+          subject: params.subject,
+          html: params.html,
+          refId: params.refId,
+        },
+      }),
+      30_000,
+      'send-email edge function',
+    )
+    const sent = Boolean(edgeData?.success ?? edgeData?.result?.success)
     if (edgeError) {
       console.error('[Email Alert] Supabase Edge Function error:', edgeError)
-    } else if (edgeData?.success) {
+    } else if (sent) {
       console.log(`[Email Alert] Successfully sent via Supabase Edge Function to ${params.to} (${params.subject})`)
       await recordEmailAuditSent({
         alertType: params.alertType,
@@ -641,9 +704,20 @@ async function dispatchCandidateAlertEmailNow({
     typeof window !== 'undefined' &&
     ['localhost', '127.0.0.1'].includes((window.location?.hostname || '').toLowerCase())
 
-  // In local dev (localhost:5174), send via the Vite SMTP relay first so updated
-  // RFC-2045 MIME formatting, serialized queueing, and local logs are used immediately,
-  // with automatic fallback to the Supabase Edge Function.
+  // The Supabase Edge Function is the single primary sender. It works from the
+  // static production site (GitHub Pages) where the Vite /api routes do not exist.
+  // A hard timeout guarantees the UI never hangs on a slow or dead endpoint.
+  const edgeResult = await trySupabaseEdgeEmail({
+    to: cleanTo,
+    subject,
+    html,
+    refId,
+    alertType,
+  })
+  if (edgeResult) return edgeResult
+
+  // Only the local Vite dev server exposes /api/send-email; never call it from a
+  // remote (production) origin, where it would just wait on a nonexistent route.
   if (isLocalHost) {
     const localResult = await tryLocalSmtpEndpoint('/api/send-email', {
       to: cleanTo,
@@ -654,50 +728,10 @@ async function dispatchCandidateAlertEmailNow({
       channel: 'vite-local-smtp',
     })
     if (localResult) return localResult
-
-    const edgeResult = await trySupabaseEdgeEmail({
-      to: cleanTo,
-      subject,
-      html,
-      refId,
-      alertType,
-    })
-    if (edgeResult) return edgeResult
-  } else {
-    // Production / remote origin: Edge Function first, then local fallback if available
-    const edgeResult = await trySupabaseEdgeEmail({
-      to: cleanTo,
-      subject,
-      html,
-      refId,
-      alertType,
-    })
-    if (edgeResult) return edgeResult
-
-    const relativeLocal = await tryLocalSmtpEndpoint('/api/send-email', {
-      to: cleanTo,
-      subject,
-      html,
-      refId,
-      alertType,
-      channel: 'vite-local-smtp',
-    })
-    if (relativeLocal) return relativeLocal
-
-    if (typeof window !== 'undefined' && window.location?.origin !== 'http://localhost:5174') {
-      const originFallback = await tryLocalSmtpEndpoint('http://localhost:5174/api/send-email', {
-        to: cleanTo,
-        subject,
-        html,
-        refId,
-        alertType,
-        channel: 'vite-local-smtp-fallback',
-      })
-      if (originFallback) return originFallback
-    }
   }
 
-  // Backup queue in audit_logs
+  // Persist to the retry queue. The edge function's `drain` mode (invoked
+  // periodically by the app and by a scheduled GitHub Action) will retry it.
   try {
     await supabase.from('audit_logs').insert({
       action: 'EMAIL_PENDING',
@@ -709,13 +743,15 @@ async function dispatchCandidateAlertEmailNow({
         refId,
         from: DEFAULT_SENDER_EMAIL,
         sent_at: new Date().toISOString(),
+        retry_count: 0,
       },
     })
-    try { fetch('/api/drain-pending').catch(() => {}) } catch {}
-    try { fetch('http://localhost:5174/api/drain-pending').catch(() => {}) } catch {}
-  } catch {}
+    void drainPendingEmails()
+  } catch {
+    /* queue write is best-effort */
+  }
 
-  return { success: false, message: `Direct SMTP unavailable; email queued for ${cleanTo}` }
+  return { success: false, message: `Email delivery failed; queued for retry (${cleanTo})` }
 }
 
 // ---------------------------------------------------------------------------

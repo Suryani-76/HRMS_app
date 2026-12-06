@@ -450,7 +450,7 @@ export function useCreateReview() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
     mutationFn: api.createReview,
-    onSuccess: () => { invalidate([queryKeys.performanceReviews, queryKeys.dashboardStats]); toast.success('Review submitted') },
+    onSuccess: () => { invalidate([queryKeys.performanceReviews, queryKeys.performanceGoals, queryKeys.dashboardStats]); toast.success('Review submitted') },
     onError: toastError,
   })
 }

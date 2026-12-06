@@ -690,12 +690,27 @@ async function persistAssessmentToSupabase(
       .from('employee_assessments')
       .update(updateFields)
       .eq('id', existingRow.id)
-    if (error) console.warn('Supabase employee_assessments update notice:', error.message)
+    if (error && (error.code === '23503' || error.message?.includes('reviewer_id'))) {
+      const { error: retryErr } = await supabase
+        .from('employee_assessments')
+        .update({ ...updateFields, reviewer_id: null })
+        .eq('id', existingRow.id)
+      if (retryErr) console.warn('Supabase employee_assessments update retry notice:', retryErr.message)
+    } else if (error) {
+      console.warn('Supabase employee_assessments update notice:', error.message)
+    }
   } else {
     const { error } = await supabase
       .from('employee_assessments')
       .upsert(rowPayload, { onConflict: 'employee_id,review_period' })
-    if (error) console.warn('Supabase employee_assessments upsert notice:', error.message)
+    if (error && (error.code === '23503' || error.message?.includes('reviewer_id'))) {
+      const { error: retryErr } = await supabase
+        .from('employee_assessments')
+        .upsert({ ...rowPayload, reviewer_id: null }, { onConflict: 'employee_id,review_period' })
+      if (retryErr) console.warn('Supabase employee_assessments upsert retry notice:', retryErr.message)
+    } else if (error) {
+      console.warn('Supabase employee_assessments upsert notice:', error.message)
+    }
   }
 }
 
@@ -974,18 +989,58 @@ export async function submitReviewerGrading(
     console.warn('Supabase assessment reviewed save notice:', err)
   }
 
-  // Sync finalized rating to supabase performance_reviews
+  // Sync finalized rating to supabase performance_reviews (update existing row or insert)
   try {
-    await supabase.from('performance_reviews').insert({
-      employee_id: assessment.employeeId,
-      period: assessment.reviewPeriod,
-      rating: metrics.overallScore,
-      goals: `Assessment Sheet (${assessment.track}): ${metrics.totalGoalsReached}/${metrics.totalGoalsCount} goals reached.`,
-      comments: reviewerFeedback || `HR Review Complete. Score: ${metrics.overallScore}/5.0 (${metrics.overallPercentage}%). Band: ${metrics.performanceBand}`,
-      status: 'acknowledged',
-      reviewer_id: reviewerId,
-      review_date: new Date().toISOString().slice(0, 10),
-    })
+    const empUuid = safeUuid(assessment.employeeId)
+    if (empUuid) {
+      const safeRevId = safeUuid(reviewerId)
+      const nowIso = new Date().toISOString()
+      const reviewPatch = {
+        rating: metrics.overallScore,
+        goals: `Assessment Sheet (${assessment.track}): ${metrics.totalGoalsReached}/${metrics.totalGoalsCount} goals reached.`,
+        comments: reviewerFeedback || `HR Review Complete. Score: ${metrics.overallScore}/5.0 (${metrics.overallPercentage}%). Band: ${metrics.performanceBand}`,
+        status: 'acknowledged',
+        reviewer_id: safeRevId,
+        review_date: nowIso.slice(0, 10),
+        updated_at: nowIso,
+      }
+
+      const { data: existingRev } = await supabase
+        .from('performance_reviews')
+        .select('id')
+        .eq('employee_id', empUuid)
+        .eq('period', assessment.reviewPeriod)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (existingRev?.id) {
+        const { error: updErr } = await supabase
+          .from('performance_reviews')
+          .update(reviewPatch)
+          .eq('id', existingRev.id)
+        if (updErr && (updErr.code === '23503' || updErr.message?.includes('reviewer_id'))) {
+          await supabase
+            .from('performance_reviews')
+            .update({ ...reviewPatch, reviewer_id: null })
+            .eq('id', existingRev.id)
+        }
+      } else {
+        const { error: insErr } = await supabase.from('performance_reviews').insert({
+          employee_id: empUuid,
+          period: assessment.reviewPeriod,
+          ...reviewPatch,
+        })
+        if (insErr && (insErr.code === '23503' || insErr.message?.includes('reviewer_id'))) {
+          await supabase.from('performance_reviews').insert({
+            employee_id: empUuid,
+            period: assessment.reviewPeriod,
+            ...reviewPatch,
+            reviewer_id: null,
+          })
+        }
+      }
+    }
   } catch (err) {
     console.warn('Optional Supabase performance review rating sync skipped:', err)
   }

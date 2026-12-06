@@ -271,6 +271,7 @@ export async function createReview(input: {
   cycle_level?: number
 }) {
   const { data: session } = await supabase.auth.getSession()
+  const nowIso = new Date().toISOString()
   const basePayload = {
     employee_id: input.employee_id,
     period: input.period,
@@ -278,8 +279,8 @@ export async function createReview(input: {
     rating: input.rating || null,
     comments: input.comments || null,
     reviewer_id: session.session?.user.id ?? null,
-    status: 'submitted',
-    review_date: new Date().toISOString().slice(0, 10),
+    status: 'acknowledged',
+    review_date: nowIso.slice(0, 10),
   }
   const fullPayload = {
     ...basePayload,
@@ -288,11 +289,47 @@ export async function createReview(input: {
 
   let { data, error } = await supabase.from('performance_reviews').insert(fullPayload).select().single()
   if (error) {
-    const fallbackRes = await supabase.from('performance_reviews').insert(basePayload).select().single()
+    const fallbackPayload =
+      error.code === '23503' || error.message?.includes('reviewer_id')
+        ? { ...basePayload, reviewer_id: null }
+        : basePayload
+    const fallbackRes = await supabase.from('performance_reviews').insert(fallbackPayload).select().single()
     data = fallbackRes.data
     error = fallbackRes.error
   }
   if (error) throw error
+
+  // Sync matching employee_assessments row so employee portal reflects HR review status immediately
+  try {
+    const ratingNum = Number(input.rating)
+    const { data: existingAssessment } = await supabase
+      .from('employee_assessments')
+      .select('id')
+      .eq('employee_id', input.employee_id)
+      .eq('review_period', input.period)
+      .maybeSingle()
+
+    if (existingAssessment?.id) {
+      await supabase
+        .from('employee_assessments')
+        .update({
+          status: 'reviewed',
+          ...(Number.isFinite(ratingNum) && ratingNum > 0
+            ? {
+                overall_score: ratingNum,
+                overall_percentage: Math.min(100, Math.round((ratingNum / 5) * 100)),
+              }
+            : {}),
+          reviewer_feedback: input.comments || null,
+          reviewed_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('id', existingAssessment.id)
+    }
+  } catch (syncErr) {
+    console.warn('employee_assessments review sync notice:', syncErr)
+  }
+
   return data as PerformanceReview
 }
 

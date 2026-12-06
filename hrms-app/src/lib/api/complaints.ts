@@ -184,8 +184,8 @@ export async function fetchAllComplaints(): Promise<ComplaintRecord[]> {
  * Fetch complaints submitted by a specific employee
  */
 export async function fetchMyComplaints(employeeId?: string, employeeEmail?: string): Promise<ComplaintRecord[]> {
+  if (!employeeId && !employeeEmail) return []
   const all = await fetchAllComplaints()
-  if (!employeeId && !employeeEmail) return all
 
   return all.filter((c) => {
     if (employeeId && c.employee_id && String(c.employee_id).toLowerCase() === String(employeeId).toLowerCase()) return true
@@ -217,7 +217,7 @@ export async function fetchAuthorizedComplaints(params: {
 
   return {
     accessible: accessibleRecords,
-    my: myRecords.length > 0 ? myRecords : (params.canManage ? [] : allRecords.slice(0, 3)),
+    my: myRecords,
   }
 }
 

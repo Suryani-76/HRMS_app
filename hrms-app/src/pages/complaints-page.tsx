@@ -99,8 +99,8 @@ export default function ComplaintsPage() {
     try {
       setLoading(true)
       const { accessible, my } = await fetchAuthorizedComplaints({
-        employeeId: employee?.id,
-        employeeEmail: employee?.email,
+        employeeId: employee?.id || user?.id,
+        employeeEmail: employee?.email || user?.email,
         canManage: isHROrAdmin,
       })
       setComplaints(accessible)

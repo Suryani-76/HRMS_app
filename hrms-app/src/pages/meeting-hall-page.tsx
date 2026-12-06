@@ -64,7 +64,7 @@ function formatBookingSchedule(startTime: string, endTime: string) {
 }
 
 export default function MeetingHallPage() {
-  const { user, employee, isAdmin, isHR, isManager } = useAuth()
+  const { user, employee, isAdmin, isHR } = useAuth()
   // Pure Admin / CEO (excludes HR accounts so HR-scheduled bookings require Admin approval)
   const isPureAdmin = isAdmin && !isHR
   const { data: allEmployees = [] } = useEmployees()
@@ -125,10 +125,10 @@ export default function MeetingHallPage() {
     return `${y}-${m}-${d}`
   }
 
-  const getLocalNowTimeStr = () => {
-    const now = new Date()
-    const hh = String(now.getHours()).padStart(2, '0')
-    const mm = String(now.getMinutes()).padStart(2, '0')
+  const getLocalMinStartTimeStr = () => {
+    const base = isPureAdmin ? new Date() : new Date(Date.now() + 30 * 60 * 1000)
+    const hh = String(base.getHours()).padStart(2, '0')
+    const mm = String(base.getMinutes()).padStart(2, '0')
     return `${hh}:${mm}`
   }
 
@@ -152,6 +152,11 @@ export default function MeetingHallPage() {
     nowMinute.setSeconds(0, 0)
     if (start.getTime() < nowMinute.getTime()) {
       return toast.error('Start date & time cannot be in the past')
+    }
+
+    const minAdvanceMs = Date.now() + 30 * 60 * 1000
+    if (!isPureAdmin && start.getTime() < minAdvanceMs) {
+      return toast.error('Meeting must be scheduled at least 30 minutes in advance for HR/Admin approval.')
     }
 
     if (end <= start) {
@@ -200,7 +205,7 @@ export default function MeetingHallPage() {
     updateStatus.mutate({
       id,
       status,
-      comment: isPureAdmin ? 'Approved by Admin/CEO' : 'Approved by Management',
+      comment: isPureAdmin ? 'Approved by Admin/CEO' : 'Approved by HR',
     })
   }
 
@@ -260,7 +265,9 @@ export default function MeetingHallPage() {
                 <DialogDescription>
                   {isPureAdmin
                     ? 'As Admin / CEO, your booking is confirmed immediately.'
-                    : 'Your request will be submitted to the Admin / CEO for approval.'}
+                    : isHR
+                      ? 'Your request will be submitted to the Admin / CEO for approval (book at least 30 mins in advance).'
+                      : 'Your request will be submitted to HR / Admin for approval (book at least 30 mins in advance).'}
                 </DialogDescription>
               </DialogHeader>
 
@@ -268,7 +275,10 @@ export default function MeetingHallPage() {
                 <div className="my-3 flex items-start gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-xs text-indigo-900">
                   <ShieldCheck className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
                   <span>
-                    <strong>Admin Approval Required:</strong> All meeting hall booking requests must be approved by the Admin / CEO before the room is reserved.
+                    <strong>{isHR ? 'Admin Approval Required:' : 'HR / Admin Approval Required:'}</strong>{' '}
+                    {isHR
+                      ? 'HR-scheduled meeting hall requests must be approved by the Admin / CEO. Please book at least 30 minutes before the start time.'
+                      : 'Employee meeting hall requests can be approved by HR or Admin. Please book at least 30 minutes before the start time.'}
                   </span>
                 </div>
               )}
@@ -323,7 +333,7 @@ export default function MeetingHallPage() {
                       type="time"
                       value={startTime}
                       onChange={(e) => setStartTime(e.target.value)}
-                      min={startDate === getLocalTodayStr() ? getLocalNowTimeStr() : undefined}
+                      min={startDate === getLocalTodayStr() ? getLocalMinStartTimeStr() : undefined}
                       required
                     />
                   </div>
@@ -455,8 +465,8 @@ export default function MeetingHallPage() {
         </Card>
       </div>
 
-      {/* Admin / Management Approval Section */}
-      {(isAdmin || isManager) && (
+      {/* Admin / HR Approval Section */}
+      {(isPureAdmin || isHR) && (
         <Card className="border-amber-200 bg-amber-50/20 shadow-sm">
           <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
             <div>

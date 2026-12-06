@@ -1749,6 +1749,7 @@ export default function CandidatePortalPage() {
         scheduledAt: slot.scheduled_at,
         meetingLink: null,
         existingInterviewId: existingBooked?.id ?? null,
+        skipEmail: true,
       })
     } catch (e) {
       console.warn('DB error, using mock fallback...', e)

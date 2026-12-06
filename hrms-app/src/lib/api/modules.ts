@@ -731,18 +731,6 @@ export async function createInterview(input: {
           meetingLink: input.meeting_link || input.exam_link || undefined,
           directDocs: Boolean(direct_docs),
         })
-
-        if (direct_docs) {
-          const docsMailRes = await sendDocsRequiredAlertEmail({
-            candidateName: cand.name,
-            candidateEmail: cand.email,
-            referenceId: cand.referenceId,
-            jobTitle: cand.jobTitle,
-          })
-          if (!docsMailRes.success) {
-            emailResult = docsMailRes
-          }
-        }
       }
     } catch (mailErr: any) {
       console.warn('Interview scheduled email notice:', mailErr)

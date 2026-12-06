@@ -80,14 +80,20 @@ async function sendSmtpEmail({
     }
 
     // 4. MAIL FROM & RCPT TO
-    await sendCommand(`MAIL FROM:<${SMTP_USER}>`)
+    const mailFromRes = await sendCommand(`MAIL FROM:<${SMTP_USER}>`)
+    if (!mailFromRes.startsWith('250')) {
+      throw new Error('Sender rejected: ' + mailFromRes)
+    }
     const rcptRes = await sendCommand(`RCPT TO:<${to}>`)
     if (!rcptRes.startsWith('250')) {
       throw new Error('Recipient rejected: ' + rcptRes)
     }
 
     // 5. DATA
-    await sendCommand('DATA')
+    const dataInitRes = await sendCommand('DATA')
+    if (!dataInitRes.startsWith('354')) {
+      throw new Error('SMTP server rejected DATA command: ' + dataInitRes)
+    }
 
     // Generate valid RFC 2822 Message-ID, Date, and multipart/alternative body to pass spam filters
     const messageId = `<${Date.now()}.${Math.random().toString(36).substring(2, 10)}@oklut.com>`

@@ -651,6 +651,7 @@ export async function bookInterviewSlot(input: {
   scheduledAt: string
   meetingLink: string | null
   existingInterviewId?: string | null
+  skipEmail?: boolean
 }) {
   const now = new Date().toISOString()
   const patch = {
@@ -705,29 +706,31 @@ export async function bookInterviewSlot(input: {
     .eq('id', input.candidateId)
   if (candErr) throw candErr
 
-  // Forward interview scheduled alert email to candidate
-  try {
-    const { data: cand } = await supabase
-      .from('candidates')
-      .select('name, email, reference_id, date_of_birth, job_opening:job_openings(title)')
-      .eq('id', input.candidateId)
-      .maybeSingle()
+  // Forward interview scheduled alert email to candidate unless handled by caller
+  if (!input.skipEmail) {
+    try {
+      const { data: cand } = await supabase
+        .from('candidates')
+        .select('name, email, reference_id, date_of_birth, job_opening:job_openings(title)')
+        .eq('id', input.candidateId)
+        .maybeSingle()
 
-    if (cand?.email) {
-      sendInterviewScheduledAlertEmail({
-        candidateName: cand.name,
-        candidateEmail: cand.email,
-        referenceId: cand.reference_id || input.candidateId.slice(0, 8).toUpperCase(),
-        dateOfBirth: cand.date_of_birth,
-        jobTitle: (cand.job_opening as any)?.title || 'Open Position',
-        roundName: roundLabel(input.round),
-        scheduledAt: input.scheduledAt,
-        mode: 'online',
-        meetingLink: input.meetingLink || undefined,
-      }).catch((e) => console.warn('Candidate slot booking email notice:', e))
+      if (cand?.email) {
+        sendInterviewScheduledAlertEmail({
+          candidateName: cand.name,
+          candidateEmail: cand.email,
+          referenceId: cand.reference_id || input.candidateId.slice(0, 8).toUpperCase(),
+          dateOfBirth: cand.date_of_birth,
+          jobTitle: (cand.job_opening as any)?.title || 'Open Position',
+          roundName: roundLabel(input.round),
+          scheduledAt: input.scheduledAt,
+          mode: 'online',
+          meetingLink: input.meetingLink || undefined,
+        }).catch((e) => console.warn('Candidate slot booking email notice:', e))
+      }
+    } catch (slotMailErr) {
+      console.warn('Slot booking confirmation email notice:', slotMailErr)
     }
-  } catch (slotMailErr) {
-    console.warn('Slot booking confirmation email notice:', slotMailErr)
   }
 }
 
@@ -760,6 +763,27 @@ export async function cancelInterviewSlot(input: {
     .update({ ...candPatch, updated_at: now })
     .eq('id', input.candidateId)
   if (candErr) throw candErr
+
+  try {
+    const { data: cand } = await supabase
+      .from('candidates')
+      .select('name, email, reference_id, date_of_birth, job_opening:job_openings(title)')
+      .eq('id', input.candidateId)
+      .maybeSingle()
+    if (cand?.email) {
+      sendCandidateStatusAlertEmail({
+        candidateName: cand.name || 'Candidate',
+        candidateEmail: cand.email,
+        referenceId: cand.reference_id || input.candidateId.slice(0, 8).toUpperCase(),
+        dateOfBirth: cand.date_of_birth,
+        jobTitle: (cand.job_opening as any)?.title || 'Open Position',
+        status: 'Interview Cancelled',
+        reason: `Your ${roundLabel(input.round)} interview slot has been cancelled as requested.`,
+      }).catch((e) => console.warn('Interview cancel email alert notice:', e))
+    }
+  } catch (cancelMailErr) {
+    console.warn('Interview cancel email notice:', cancelMailErr)
+  }
 }
 
 export async function submitRescheduleRequest(input: {
@@ -942,6 +966,37 @@ export async function respondToOffer(input: {
       .update({ status: 'hired', updated_at: now })
       .eq('id', input.candidateId)
     if (candErr) throw candErr
+  } else if (input.response === 'reject') {
+    await supabase
+      .from('candidates')
+      .update({ status: 'Offer Declined', stage: 'Offer Declined', updated_at: now })
+      .eq('id', input.candidateId)
+  }
+
+  if (input.response === 'accept' || input.response === 'reject') {
+    try {
+      const { data: cand } = await supabase
+        .from('candidates')
+        .select('name, email, reference_id, date_of_birth, job_opening:job_openings(title)')
+        .eq('id', input.candidateId)
+        .maybeSingle()
+      if (cand?.email) {
+        sendCandidateStatusAlertEmail({
+          candidateName: cand.name || 'Candidate',
+          candidateEmail: cand.email,
+          referenceId: cand.reference_id || input.candidateId.slice(0, 8).toUpperCase(),
+          dateOfBirth: cand.date_of_birth,
+          jobTitle: (cand.job_opening as any)?.title || 'Open Position',
+          status: input.response === 'accept' ? 'Hired' : 'Offer Declined',
+          reason:
+            input.response === 'reject'
+              ? 'We have recorded that the employment offer was declined.'
+              : undefined,
+        }).catch((e) => console.warn('Offer response email alert notice:', e))
+      }
+    } catch (offerMailErr) {
+      console.warn('Offer response email notice:', offerMailErr)
+    }
   }
 
   if (input.response === 'discuss') {

@@ -93,8 +93,8 @@ function smtpDevPlugin(): Plugin {
             if (code === '220' && step === 0 && !isContinuation) {
               step = 1
               result.serverBanner = line
-              result.steps.push('C: EHLO localhost')
-              socket.write('EHLO localhost\r\n')
+              result.steps.push('C: EHLO oklut.com')
+              socket.write('EHLO oklut.com\r\n')
             } else if (code === '250' && step === 1 && !isContinuation) {
               step = 2
               result.steps.push('C: AUTH LOGIN')
@@ -245,7 +245,7 @@ function smtpDevPlugin(): Plugin {
           const code = line.substring(0, 3)
 
           if (code === '220' && step === 0 && !isContinuation) {
-            step = 1; socket.write('EHLO localhost\r\n')
+            step = 1; socket.write('EHLO oklut.com\r\n')
           } else if (code === '250' && step === 1 && !isContinuation) {
             step = 2; socket.write('AUTH LOGIN\r\n')
           } else if (code === '334' && step === 2) {
@@ -836,17 +836,20 @@ function smtpDevPlugin(): Plugin {
                 }
 
                 try {
-                  // Mark in-progress first to prevent duplicate delivery
-                  await fetch(`${supabaseUrl}/rest/v1/audit_logs?id=eq.${item.id}`, {
+                  // Atomically claim EMAIL_PENDING -> EMAIL_IN_PROGRESS so concurrent workers never double-send
+                  const claimRes = await fetch(`${supabaseUrl}/rest/v1/audit_logs?id=eq.${item.id}&action=eq.EMAIL_PENDING`, {
                     method: 'PATCH',
                     headers: {
                       'apikey': supabaseKey,
                       'Authorization': `Bearer ${supabaseKey}`,
                       'Content-Type': 'application/json',
-                      'Prefer': 'return=minimal',
+                      'Prefer': 'return=representation',
                     },
                     body: JSON.stringify({ action: 'EMAIL_IN_PROGRESS' }),
                   })
+                  if (!claimRes.ok) continue
+                  const claimedRows = await claimRes.json().catch(() => [])
+                  if (!Array.isArray(claimedRows) || claimedRows.length === 0) continue
 
                   console.log(`[Vite-SMTP Background] Delivering pending email to: ${to} (Ref: ${refId || 'N/A'})...`)
                   const bgSendResult = await sendEmailTlsQueued({ to, subject, html })

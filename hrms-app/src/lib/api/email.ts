@@ -465,6 +465,13 @@ export function getEffectivePortalUrl(customUrl?: string): string {
 }
 
 let candidateMailQueue: Promise<unknown> = Promise.resolve()
+const EMAIL_DEDUP_WINDOW_MS = 15_000
+const inFlightCandidateEmails = new Map<string, Promise<{ success: boolean; message: string }>>()
+const recentCandidateEmails = new Map<string, number>()
+
+function buildCandidateEmailDedupKey(to: string, alertType: string, subject: string): string {
+  return `${to.trim().toLowerCase()}|${alertType.trim().toLowerCase()}|${subject.trim().toLowerCase()}`
+}
 
 /**
  * Format an ISO or date-like string into a readable local date/time string for emails.
@@ -510,12 +517,46 @@ export async function dispatchCandidateAlertEmail(params: {
   refId?: string
   alertType?: string
 }): Promise<{ success: boolean; message: string }> {
+  const cleanTo = (params.to || '').trim().replace(/^<|>$/g, '').trim()
+  const dedupKey = buildCandidateEmailDedupKey(cleanTo, params.alertType || 'candidate_update', params.subject || '')
+
+  // Deduplicate concurrent calls for the same recipient + stage + subject
+  const existingInFlight = inFlightCandidateEmails.get(dedupKey)
+  if (existingInFlight) {
+    console.log(`[Email Alert] Deduped in-flight duplicate for ${cleanTo} (${params.subject})`)
+    return existingInFlight
+  }
+
+  // Deduplicate rapid repeat calls within 15 seconds (prevents double-clicks / overlapping handlers)
+  const now = Date.now()
+  const lastSentAt = recentCandidateEmails.get(dedupKey)
+  if (lastSentAt && now - lastSentAt < EMAIL_DEDUP_WINDOW_MS) {
+    console.log(`[Email Alert] Deduped recent duplicate (${now - lastSentAt}ms ago) for ${cleanTo} (${params.subject})`)
+    return { success: true, message: `Email already dispatched to ${cleanTo}` }
+  }
+
   const runTask = async () => {
     const res = await dispatchCandidateAlertEmailNow(params)
+    if (res.success) {
+      recentCandidateEmails.set(dedupKey, Date.now())
+      // Prune stale dedup entries periodically
+      if (recentCandidateEmails.size > 200) {
+        const cutoff = Date.now() - EMAIL_DEDUP_WINDOW_MS
+        for (const [k, ts] of recentCandidateEmails.entries()) {
+          if (ts < cutoff) recentCandidateEmails.delete(k)
+        }
+      }
+    }
     await new Promise((resolve) => setTimeout(resolve, 200))
     return res
   }
-  const queued = candidateMailQueue.catch(() => undefined).then(runTask)
+  const queued = candidateMailQueue
+    .catch(() => undefined)
+    .then(runTask)
+    .finally(() => {
+      inFlightCandidateEmails.delete(dedupKey)
+    })
+  inFlightCandidateEmails.set(dedupKey, queued)
   candidateMailQueue = queued
   return queued
 }
@@ -846,11 +887,24 @@ export function generateCandidateStatusAlertHtml(payload: CandidateStatusAlertPa
               We were impressed with your background and appreciate the effort you dedicated to our selection process. We will maintain your profile in our talent network for future openings that match your skills.
             </p>
           </div>
+        ` : isHired ? `
+          <div style="background-color:#ecfdf5;border-left:4px solid #10b981;padding:16px;border-radius:6px;margin:20px 0;">
+            <p style="margin:0;font-size:14px;line-height:1.6;color:#065f46;font-weight:600;">
+              Congratulations! Your offer for the <strong>${payload.jobTitle}</strong> position at <strong>OKLUT</strong> has been confirmed and your status is now <strong>Hired</strong>.
+            </p>
+            <p style="margin:8px 0 0 0;font-size:13px;color:#047857;">
+              Our HR &amp; Onboarding team will reach out with your joining schedule and onboarding instructions. You can also view your details in the Candidate Portal.
+            </p>
+          </div>
         ` : `
           <div style="background-color:#f1f5f9;border-left:4px solid #6366f1;padding:16px;border-radius:6px;margin:20px 0;">
             <p style="margin:0;font-size:14px;line-height:1.6;color:#312e81;font-weight:600;">
               Your application status has been updated to: <strong>${payload.status}</strong>
             </p>
+            ${payload.reason || payload.feedback ? `
+            <p style="margin:8px 0 0 0;font-size:13px;line-height:1.6;color:#334155;">
+              ${payload.reason || payload.feedback}
+            </p>` : ''}
             <p style="margin:8px 0 0 0;font-size:13px;color:#4338ca;">
               Please log in to your Candidate Portal to review the updated status and next steps.
             </p>

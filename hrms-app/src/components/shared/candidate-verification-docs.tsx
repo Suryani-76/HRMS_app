@@ -988,7 +988,7 @@ export function CandidateDocumentsAdminViewer({
           console.warn('DB candidate single-verify sync note:', err)
         }
 
-        if (candidateEmail) {
+        if (!onVerifiedChange && candidateEmail) {
           try {
             const { sendDocsApprovedAlertEmail } = await import('@/lib/api/email')
             const mailRes = await sendDocsApprovedAlertEmail({

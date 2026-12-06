@@ -219,9 +219,8 @@ export default function CareersPage() {
       insertedData = fallbackRes.data
     }
 
-    setIsSubmitting(false)
-
     if (insertErr) {
+      setIsSubmitting(false)
       toast.error('Failed to submit application: ' + insertErr.message)
       return
     }
@@ -246,14 +245,19 @@ export default function CareersPage() {
     } catch {}
 
     // Dispatch confirmation email to candidate with Reference ID and Date of Birth password
-    const emailRes = await sendCandidateApplicationEmail({
-      candidateName: trimmedName,
-      candidateEmail: trimmedEmail,
-      jobTitle: selectedJob.title,
-      referenceId: refId,
-      dateOfBirth: dob,
-      candidatePortalUrl: getEffectivePortalUrl(),
-    })
+    let emailRes: { success: boolean; message: string } | undefined
+    try {
+      emailRes = await sendCandidateApplicationEmail({
+        candidateName: trimmedName,
+        candidateEmail: trimmedEmail,
+        jobTitle: selectedJob.title,
+        referenceId: refId,
+        dateOfBirth: dob,
+        candidatePortalUrl: getEffectivePortalUrl(),
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
 
     setSubmittedSuccess({
       name: trimmedName,

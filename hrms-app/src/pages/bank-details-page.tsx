@@ -122,7 +122,7 @@ export default function BankDetailsPage() {
 
   // Bank details records
   const [bankDetailsList, setBankDetailsList] = useState<EmployeeBankDetail[]>([])
-  const [, setLoadingBankDetails] = useState(true)
+  const [loadingBankDetails, setLoadingBankDetails] = useState(true)
 
   // Currently selected employee in Employee View
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>(() => {
@@ -162,8 +162,11 @@ export default function BankDetailsPage() {
   const [modalUpi, setModalUpi] = useState('')
   const [modalPan, setModalPan] = useState('')
   const [modalDocName, setModalDocName] = useState('')
+  const [modalDocData, setModalDocData] = useState('')
+  const [modalDocType, setModalDocType] = useState('')
   const [modalVerifyDirectly, setModalVerifyDirectly] = useState(true)
   const [modalSubmitting, setModalSubmitting] = useState(false)
+  const [viewPdfBlobUrl, setViewPdfBlobUrl] = useState<string | null>(null)
 
   // Form states for Employee View
   const [accountHolderName, setAccountHolderName] = useState('')
@@ -265,10 +268,21 @@ export default function BankDetailsPage() {
     try {
       const list = await fetchAllEmployeeBankDetails()
       setBankDetailsList(list)
+      return list
     } catch (err) {
       console.warn('Load bank details error:', err)
+      throw err
     } finally {
       setLoadingBankDetails(false)
+    }
+  }
+
+  const handleRefreshBankDetails = async () => {
+    try {
+      const [, list] = await Promise.all([loadEmployees(), loadBankDetails()])
+      toast.success(`Refreshed ${list.length} bank account record${list.length === 1 ? '' : 's'}.`)
+    } catch (err: any) {
+      toast.error('Failed to refresh bank details: ' + (err?.message || 'Unexpected error'))
     }
   }
 
@@ -280,6 +294,46 @@ export default function BankDetailsPage() {
     window.addEventListener('oklut-bank-details-updated', onUpdate)
     return () => window.removeEventListener('oklut-bank-details-updated', onUpdate)
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let createdUrl: string | null = null
+    setViewPdfBlobUrl(null)
+
+    const src = viewingBankDetail?.document_proof_data
+    const name = viewingBankDetail?.document_proof_name || ''
+    const mime = viewingBankDetail?.document_proof_type || ''
+    const isPdf = Boolean(
+      src && (src.startsWith('data:application/pdf') || mime.includes('pdf') || /\.pdf(\?|$)/i.test(name) || /\.pdf(\?|$)/i.test(src))
+    )
+
+    if (!viewModalOpen || !src || !isPdf) return
+
+    const loadPdf = async () => {
+      try {
+        if (src.startsWith('data:')) {
+          const commaIdx = src.indexOf(',')
+          const raw = commaIdx >= 0 ? src.slice(commaIdx + 1) : ''
+          const binary = atob(raw)
+          const bytes = new Uint8Array(binary.length)
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+          createdUrl = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' }))
+        } else if (/^https?:\/\//i.test(src)) {
+          const res = await fetch(src)
+          if (!res.ok) return
+          const buf = await res.arrayBuffer()
+          createdUrl = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }))
+        }
+        if (!cancelled && createdUrl) setViewPdfBlobUrl(createdUrl)
+      } catch {}
+    }
+
+    void loadPdf()
+    return () => {
+      cancelled = true
+      if (createdUrl) URL.revokeObjectURL(createdUrl)
+    }
+  }, [viewModalOpen, viewingBankDetail?.document_proof_data, viewingBankDetail?.document_proof_name, viewingBankDetail?.document_proof_type])
 
   // Populate employee bank detail into form
   const populateFormForEmployee = (emp: Employee | null, bankList: EmployeeBankDetail[]) => {
@@ -638,6 +692,8 @@ export default function BankDetailsPage() {
       setModalUpi(existingDetail.upi_id || '')
       setModalPan(existingDetail.pan_number || '')
       setModalDocName(existingDetail.document_proof_name || '')
+      setModalDocData(existingDetail.document_proof_data || '')
+      setModalDocType(existingDetail.document_proof_type || '')
       setModalVerifyDirectly(true)
     } else if (targetEmp) {
       const name = `${targetEmp.first_name || ''} ${targetEmp.last_name || ''}`.trim()
@@ -652,6 +708,8 @@ export default function BankDetailsPage() {
       setModalUpi('')
       setModalPan('')
       setModalDocName('')
+      setModalDocData('')
+      setModalDocType('')
       setModalVerifyDirectly(true)
     }
 
@@ -687,6 +745,8 @@ export default function BankDetailsPage() {
       setModalUpi(existing.upi_id || '')
       setModalPan(existing.pan_number || '')
       setModalDocName(existing.document_proof_name || '')
+      setModalDocData(existing.document_proof_data || '')
+      setModalDocType(existing.document_proof_type || '')
     } else {
       const name = `${emp.first_name || ''} ${emp.last_name || ''}`.trim()
       setModalAccountHolder(name)
@@ -700,6 +760,8 @@ export default function BankDetailsPage() {
       setModalUpi('')
       setModalPan('')
       setModalDocName('')
+      setModalDocData('')
+      setModalDocType('')
     }
   }
 
@@ -817,7 +879,9 @@ export default function BankDetailsPage() {
         account_type: modalAccType,
         upi_id: modalUpi.trim() || undefined,
         pan_number: modalPan.trim().toUpperCase() || undefined,
-        document_proof_name: modalDocName || 'hr_verified_kyc_proof.pdf',
+        document_proof_name: modalDocName || existing?.document_proof_name || 'hr_verified_kyc_proof.pdf',
+        document_proof_type: modalDocType || existing?.document_proof_type || undefined,
+        document_proof_data: modalDocData || existing?.document_proof_data || undefined,
         status: statusToSet,
         verified_by: statusToSet === 'verified' ? verifier : undefined,
       })
@@ -1767,6 +1831,25 @@ export default function BankDetailsPage() {
                                 }
                               }
                               reader.readAsDataURL(file)
+                              // Also upload to Supabase Storage for reliable cross-device preview
+                              void (async () => {
+                                try {
+                                  const ext = file.name.split('.').pop() || 'bin'
+                                  const empKey = (currentSelectedEmp?.id || 'emp').replace(/[^a-zA-Z0-9_-]/g, '_')
+                                  const storagePath = `bank-proofs/${empKey}-${Date.now()}.${ext}`
+                                  const { data: upData, error: upErr } = await supabase.storage
+                                    .from('candidate-documents')
+                                    .upload(storagePath, file, { upsert: true })
+                                  if (!upErr && upData?.path) {
+                                    const { data: pub } = supabase.storage
+                                      .from('candidate-documents')
+                                      .getPublicUrl(upData.path)
+                                    if (pub?.publicUrl) {
+                                      setDocumentProofData(pub.publicUrl)
+                                    }
+                                  }
+                                } catch {}
+                              })()
                               isFormDirtyRef.current = true
                               toast.success(`Attached "${file.name}" (${(file.size / 1024).toFixed(0)} KB) successfully!`)
                             }
@@ -1899,12 +1982,15 @@ export default function BankDetailsPage() {
                     <Plus className="mr-1.5 h-3.5 w-3.5" /> Take / Add Bank Details
                   </Button>
                   <Button
-                    onClick={loadBankDetails}
+                    type="button"
+                    onClick={handleRefreshBankDetails}
+                    disabled={loadingBankDetails}
                     variant="outline"
                     size="sm"
                     className="text-xs h-9"
                   >
-                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Refresh
+                    <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loadingBankDetails ? 'animate-spin' : ''}`} />
+                    {loadingBankDetails ? 'Refreshing...' : 'Refresh'}
                   </Button>
                   <Button
                     onClick={handleExportCsv}
@@ -2409,7 +2495,10 @@ export default function BankDetailsPage() {
                   )}
                 </div>
                 {viewingBankDetail.document_proof_data ? (
-                  viewingBankDetail.document_proof_data.startsWith('data:image/') || /\.(png|jpe?g|webp|gif)$/i.test(viewingBankDetail.document_proof_name || '') ? (
+                  viewingBankDetail.document_proof_data.startsWith('data:image/') ||
+                  viewingBankDetail.document_proof_type?.startsWith('image/') ||
+                  /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(viewingBankDetail.document_proof_name || '') ||
+                  /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(viewingBankDetail.document_proof_data) ? (
                     <img
                       src={viewingBankDetail.document_proof_data}
                       alt={viewingBankDetail.document_proof_name || 'Bank Proof'}
@@ -2417,14 +2506,14 @@ export default function BankDetailsPage() {
                     />
                   ) : (
                     <iframe
-                      src={viewingBankDetail.document_proof_data}
+                      src={viewPdfBlobUrl || viewingBankDetail.document_proof_data}
                       title={viewingBankDetail.document_proof_name || 'Bank Proof'}
                       className="w-full h-[320px] rounded-lg border bg-white"
                     />
                   )
                 ) : (
                   <p className="text-muted-foreground text-center py-4">
-                    No image file data available for this record.
+                    No proof file uploaded yet. Click <strong>Edit</strong> to attach a cancelled cheque or passbook copy.
                   </p>
                 )}
               </div>
@@ -2710,6 +2799,58 @@ export default function BankDetailsPage() {
                   className="text-xs font-mono uppercase bg-white"
                 />
               </div>
+            </div>
+
+            {/* Proof Document Upload inside Take / Edit Modal */}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium text-slate-700">Bank Proof Document (Cancelled Cheque / Passbook)</Label>
+              <Input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp"
+                className="text-xs bg-white file:mr-3 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (!file) return
+                  if (file.size >= 5 * 1024 * 1024) {
+                    e.target.value = ''
+                    toast.error('5 MB is the maximum file size limit. Please compress your document and upload again.')
+                    return
+                  }
+                  setModalDocName(file.name)
+                  setModalDocType(file.type || '')
+                  const reader = new FileReader()
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') {
+                      setModalDocData(reader.result)
+                    }
+                  }
+                  reader.readAsDataURL(file)
+                  void (async () => {
+                    try {
+                      const ext = file.name.split('.').pop() || 'bin'
+                      const empKey = (modalTargetEmpId || 'emp').replace(/[^a-zA-Z0-9_-]/g, '_')
+                      const storagePath = `bank-proofs/${empKey}-${Date.now()}.${ext}`
+                      const { data: upData, error: upErr } = await supabase.storage
+                        .from('candidate-documents')
+                        .upload(storagePath, file, { upsert: true })
+                      if (!upErr && upData?.path) {
+                        const { data: pub } = supabase.storage
+                          .from('candidate-documents')
+                          .getPublicUrl(upData.path)
+                        if (pub?.publicUrl) {
+                          setModalDocData(pub.publicUrl)
+                        }
+                      }
+                    } catch {}
+                  })()
+                  toast.success(`Attached "${file.name}" (${(file.size / 1024).toFixed(0)} KB)`)
+                }}
+              />
+              {modalDocName && (
+                <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                  <FileText className="h-3 w-3" /> {modalDocName} {modalDocData ? '✓ Ready' : '(Re-upload to attach file preview)'}
+                </p>
+              )}
             </div>
 
             {/* Direct Verification Checkbox */}

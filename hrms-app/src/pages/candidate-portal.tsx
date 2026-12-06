@@ -4878,8 +4878,137 @@ function OfferLetterSection({
     } catch {}
   }
 
-  const handleDownload = () => {
-    const filename = `Offer_Letter_${candidate.name.replace(/\s+/g, '_')}.pdf`
+  const [previewKind, setPreviewKind] = useState<'pdf' | 'image' | 'text' | null>(null)
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null)
+  const [previewText, setPreviewText] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    let createdObjectUrl: string | null = null
+    setPreviewKind(null)
+    setPreviewBlobUrl(null)
+    setPreviewText(null)
+
+    if (!pdfUrl) return
+
+    const resolvePreview = async () => {
+      try {
+        if (pdfUrl.startsWith('data:')) {
+          const commaIdx = pdfUrl.indexOf(',')
+          const header = commaIdx >= 0 ? pdfUrl.slice(5, commaIdx) : ''
+          const mime = (header.split(';')[0] || 'application/octet-stream').toLowerCase()
+          const isBase64 = header.includes(';base64')
+          const rawBody = commaIdx >= 0 ? pdfUrl.slice(commaIdx + 1) : ''
+
+          if (mime.startsWith('image/')) {
+            if (!cancelled) {
+              setPreviewKind('image')
+              setPreviewBlobUrl(pdfUrl)
+            }
+            return
+          }
+
+          let bytes: Uint8Array
+          if (isBase64) {
+            const binary = atob(rawBody)
+            bytes = new Uint8Array(binary.length)
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+          } else {
+            bytes = new TextEncoder().encode(decodeURIComponent(rawBody))
+          }
+
+          const isPdfMagic =
+            bytes.length >= 4 &&
+            bytes[0] === 0x25 && // %
+            bytes[1] === 0x50 && // P
+            bytes[2] === 0x44 && // D
+            bytes[3] === 0x46    // F
+
+          if (mime === 'application/pdf' || isPdfMagic) {
+            const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })
+            createdObjectUrl = URL.createObjectURL(blob)
+            if (!cancelled) {
+              setPreviewKind('pdf')
+              setPreviewBlobUrl(createdObjectUrl)
+            }
+            return
+          }
+
+          const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+          if (!cancelled) {
+            setPreviewKind('text')
+            setPreviewText(decoded)
+          }
+          return
+        }
+
+        if (/^https?:\/\//i.test(pdfUrl)) {
+          if (/\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(pdfUrl)) {
+            if (!cancelled) {
+              setPreviewKind('image')
+              setPreviewBlobUrl(pdfUrl)
+            }
+            return
+          }
+          const res = await fetch(pdfUrl)
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const contentType = (res.headers.get('content-type') || '').toLowerCase()
+          if (contentType.startsWith('image/')) {
+            if (!cancelled) {
+              setPreviewKind('image')
+              setPreviewBlobUrl(pdfUrl)
+            }
+            return
+          }
+          const buf = await res.arrayBuffer()
+          const bytes = new Uint8Array(buf)
+          const isPdfMagic =
+            bytes.length >= 4 &&
+            bytes[0] === 0x25 &&
+            bytes[1] === 0x50 &&
+            bytes[2] === 0x44 &&
+            bytes[3] === 0x46
+          if (contentType.includes('pdf') || /\.pdf(\?|$)/i.test(pdfUrl) || isPdfMagic) {
+            const blob = new Blob([buf], { type: 'application/pdf' })
+            createdObjectUrl = URL.createObjectURL(blob)
+            if (!cancelled) {
+              setPreviewKind('pdf')
+              setPreviewBlobUrl(createdObjectUrl)
+            }
+            return
+          }
+          const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+          if (!cancelled) {
+            setPreviewKind('text')
+            setPreviewText(decoded)
+          }
+          return
+        }
+
+        if (pdfUrl.startsWith('blob:')) {
+          if (!cancelled) {
+            setPreviewKind('pdf')
+            setPreviewBlobUrl(pdfUrl)
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setPreviewKind('pdf')
+          setPreviewBlobUrl(pdfUrl)
+        }
+      }
+    }
+
+    void resolvePreview()
+    return () => {
+      cancelled = true
+      if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl)
+    }
+  }, [pdfUrl])
+
+  const handleDownload = async () => {
+    const ext = previewKind === 'text' ? 'txt' : previewKind === 'image' ? 'png' : 'pdf'
+    const filename = `Offer_Letter_${candidate.name.replace(/\s+/g, '_')}.${ext}`
     let effectiveDownloadUrl = pdfUrl
     if (!effectiveDownloadUrl && typeof window !== 'undefined' && candidate?.id) {
       try {
@@ -4888,14 +5017,30 @@ function OfferLetterSection({
     }
 
     if (effectiveDownloadUrl && (effectiveDownloadUrl.startsWith('data:') || effectiveDownloadUrl.startsWith('http') || effectiveDownloadUrl.startsWith('blob:'))) {
-      const a = document.createElement('a')
-      a.href = effectiveDownloadUrl
-      a.download = filename
-      a.target = '_blank'
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      toast.success('Downloading official offer letter PDF')
+      try {
+        let hrefToDownload = previewBlobUrl || effectiveDownloadUrl
+        let revokeAfter = false
+        if (/^https?:\/\//i.test(hrefToDownload)) {
+          const res = await fetch(hrefToDownload)
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const blob = await res.blob()
+          hrefToDownload = URL.createObjectURL(blob)
+          revokeAfter = true
+        }
+        const a = document.createElement('a')
+        a.href = hrefToDownload
+        a.download = filename
+        a.rel = 'noopener noreferrer'
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        if (revokeAfter) {
+          setTimeout(() => URL.revokeObjectURL(hrefToDownload), 5000)
+        }
+        toast.success(`Downloading ${filename}`)
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to download offer letter')
+      }
       return
     }
 
@@ -4999,11 +5144,27 @@ function OfferLetterSection({
         </div>
 
         {pdfUrl ? (
-          <iframe
-            src={pdfUrl}
-            title={offer.document_title || `Offer Letter — ${candidate.name}`}
-            className="h-[600px] w-full rounded-lg border bg-white"
-          />
+          previewKind === 'image' && previewBlobUrl ? (
+            <div className="flex justify-center rounded-lg border bg-white p-4">
+              <img
+                src={previewBlobUrl}
+                alt={offer.document_title || `Offer Letter — ${candidate.name}`}
+                className="max-h-[600px] max-w-full object-contain rounded"
+              />
+            </div>
+          ) : previewKind === 'text' && previewText !== null ? (
+            <div className="h-[600px] w-full overflow-auto rounded-lg border bg-white p-5">
+              <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap break-words m-0">
+                {previewText || '(Empty document)'}
+              </pre>
+            </div>
+          ) : (
+            <iframe
+              src={previewBlobUrl || pdfUrl}
+              title={offer.document_title || `Offer Letter — ${candidate.name}`}
+              className="h-[600px] w-full rounded-lg border bg-white"
+            />
+          )
         ) : (
           <div className="rounded-xl border bg-white p-6 sm:p-8 shadow-sm space-y-6 text-slate-800">
             <div className="flex flex-wrap items-center justify-between border-b pb-4 gap-2">

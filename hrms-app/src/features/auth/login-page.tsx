@@ -58,38 +58,38 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen w-full overflow-x-hidden lg:h-screen lg:overflow-hidden bg-white">
       {/* Left side: branding/image */}
-      <div className="hidden bg-slate-900 lg:block lg:w-1/2 xl:w-2/3 relative overflow-hidden">
+      <div className="hidden bg-slate-900 lg:flex lg:w-[55%] xl:w-[60%] relative overflow-hidden">
         <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1497215728101-856f4ea42174?q=80&w=2070&auto=format&fit=crop')] bg-cover bg-center opacity-20" />
         <div className="absolute inset-0 bg-gradient-to-br from-[#00A3FF]/40 to-[#00135A]/90 mix-blend-multiply" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#00135A] via-transparent to-transparent opacity-80" />
         
-        <div className="relative z-10 flex h-full flex-col justify-end p-12 lg:p-16 xl:p-24 text-white">
-          <div className="mb-8 inline-flex items-center rounded-2xl bg-white p-3.5 shadow-2xl w-fit">
+        <div className="relative z-10 flex h-full flex-col justify-end p-10 lg:p-12 xl:p-16 text-white">
+          <div className="mb-6 inline-flex items-center rounded-2xl bg-white p-3 w-fit">
             <Logo size="lg" />
           </div>
-          <h2 className="text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl max-w-2xl leading-tight">
+          <h2 className="text-3xl font-bold tracking-tight lg:text-4xl xl:text-5xl max-w-xl leading-tight">
             Empower your workforce with OKLUT
           </h2>
-          <p className="mt-6 text-lg sm:text-xl text-indigo-100 max-w-xl leading-relaxed">
+          <p className="mt-4 text-base lg:text-lg text-indigo-100 max-w-lg leading-relaxed">
             The all-in-one human resource management system designed for modern, global teams.
           </p>
         </div>
       </div>
 
       {/* Right side: login form */}
-      <div className="flex w-full flex-col justify-center px-4 py-12 sm:px-6 lg:w-1/2 lg:px-20 xl:w-1/3 xl:px-24 bg-white shadow-2xl z-10">
-        <div className="mx-auto w-full max-w-sm lg:w-96 space-y-8">
-          <div className="mb-6 flex justify-center">
+      <div className="flex w-full flex-col justify-center px-6 py-8 sm:px-10 lg:w-[45%] lg:px-12 xl:w-[40%] xl:px-16 bg-white">
+        <div className="mx-auto w-full max-w-sm space-y-6">
+          <div className="flex justify-center">
             <Logo size="lg" />
           </div>
           <div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Welcome back</h1>
-            <p className="mt-2 text-sm text-slate-600">Sign in to your workspace</p>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">Welcome back</h1>
+            <p className="mt-1.5 text-sm text-slate-600">Sign in to your workspace</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -168,7 +168,7 @@ export function LoginPage() {
           </p>
         </form>
 
-        <div className="mt-8 text-center">
+        <div className="mt-4 text-center">
           <p className="text-sm text-muted-foreground">
             Looking to join our team?{' '}
             <button

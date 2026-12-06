@@ -1379,7 +1379,7 @@ function CandidatesTab() {
 
         <div className="flex items-center gap-2">
           <a
-            href="#/candidate-portal"
+            href="/candidate-portal"
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
@@ -3327,6 +3327,10 @@ function OffersTab() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!candidateId) return
+    if (!pdfFile || !pdfDataUrl) {
+      toast.error('Please upload the Official Offer Letter PDF before issuing the offer.')
+      return
+    }
 
     // Store in localStorage as instant reliable backup for client-side candidate portal
     if (pdfDataUrl) {
@@ -3665,12 +3669,13 @@ function OffersTab() {
             <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
               <Label className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
                 <Upload className="h-4 w-4 text-indigo-600" />
-                Upload Official Offer Letter PDF (Optional)
+                Upload Official Offer Letter PDF <span className="text-red-500">*</span>
               </Label>
               <Input
                 type="file"
                 accept=".pdf,application/pdf"
                 onChange={handlePdfChange}
+                required
                 className="text-xs file:mr-3 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
               />
               {pdfFile && (

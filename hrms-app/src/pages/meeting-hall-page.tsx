@@ -64,7 +64,9 @@ function formatBookingSchedule(startTime: string, endTime: string) {
 }
 
 export default function MeetingHallPage() {
-  const { user, employee, isAdmin, isManager } = useAuth()
+  const { user, employee, isAdmin, isHR, isManager } = useAuth()
+  // Pure Admin / CEO (excludes HR accounts so HR-scheduled bookings require Admin approval)
+  const isPureAdmin = isAdmin && !isHR
   const { data: allEmployees = [] } = useEmployees()
   const { data: bookings = [], isLoading } = useMeetingHallBookings()
   const createBooking = useCreateMeetingHallBooking()
@@ -179,7 +181,7 @@ export default function MeetingHallPage() {
         start_time: start.toISOString(),
         end_time: end.toISOString(),
         requested_by: currentEmployeeId,
-        status: isAdmin ? 'Approved' : 'Pending',
+        status: isPureAdmin ? 'Approved' : 'Pending',
       })
 
       setIsDialogOpen(false)
@@ -198,8 +200,32 @@ export default function MeetingHallPage() {
     updateStatus.mutate({
       id,
       status,
-      comment: isAdmin ? 'Approved by Admin/CEO' : 'Approved by Management',
+      comment: isPureAdmin ? 'Approved by Admin/CEO' : 'Approved by Management',
     })
+  }
+
+  const isBookingByHR = (req: (typeof bookings)[number]) => {
+    const reqEmail = (req.requester?.email || '').toLowerCase().trim()
+    const deptName = ((req.requester as any)?.department?.name || '').toLowerCase()
+    const matchedEmp = allEmployees.find(
+      (e) => e.id === req.requested_by || (reqEmail && e.email?.toLowerCase() === reqEmail)
+    )
+    const empDept = (matchedEmp?.department?.name || '').toLowerCase()
+    const empDesig = (matchedEmp?.designation?.name || '').toLowerCase()
+    return (
+      reqEmail === 'hr@oklut.com' ||
+      reqEmail === 'hr@oklut.in' ||
+      reqEmail.startsWith('hr@') ||
+      reqEmail.startsWith('hr.') ||
+      deptName.includes('human resource') ||
+      deptName === 'hr' ||
+      empDept.includes('human resource') ||
+      empDept === 'hr' ||
+      empDesig.includes('hr') ||
+      empDesig.includes('human resource') ||
+      empDesig.includes('recruiter') ||
+      (isHR && (req.requested_by === employee?.id || (user?.email && reqEmail === user.email.toLowerCase())))
+    )
   }
 
   if (isLoading) {
@@ -229,16 +255,16 @@ export default function MeetingHallPage() {
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <Building className="h-5 w-5 text-indigo-600" />
-                  {isAdmin ? 'Book Meeting Hall (Admin Direct)' : 'Request Meeting Hall'}
+                  {isPureAdmin ? 'Book Meeting Hall (Admin Direct)' : 'Request Meeting Hall'}
                 </DialogTitle>
                 <DialogDescription>
-                  {isAdmin
+                  {isPureAdmin
                     ? 'As Admin / CEO, your booking is confirmed immediately.'
                     : 'Your request will be submitted to the Admin / CEO for approval.'}
                 </DialogDescription>
               </DialogHeader>
 
-              {!isAdmin && (
+              {!isPureAdmin && (
                 <div className="my-3 flex items-start gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-xs text-indigo-900">
                   <ShieldCheck className="h-4 w-4 text-indigo-600 shrink-0 mt-0.5" />
                   <span>
@@ -340,7 +366,7 @@ export default function MeetingHallPage() {
                 </Button>
                 <Button type="submit" disabled={createBooking.isPending}>
                   {createBooking.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  {isAdmin ? 'Confirm & Book Hall' : 'Submit Request for Approval'}
+                  {isPureAdmin ? 'Confirm & Book Hall' : 'Submit Request for Approval'}
                 </Button>
               </DialogFooter>
             </form>
@@ -446,7 +472,7 @@ export default function MeetingHallPage() {
                 Review and approve meeting hall booking requests from employees.
               </CardDescription>
             </div>
-            {isAdmin && (
+            {isPureAdmin && (
               <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold text-xs">
                 Admin Sign-off Authority
               </Badge>
@@ -500,24 +526,33 @@ export default function MeetingHallPage() {
                     </div>
 
                     <div className="flex gap-2 pt-2 border-t mt-auto">
-                      <Button
-                        size="sm"
-                        variant="success"
-                        className="flex-1 h-8 text-xs font-semibold"
-                        onClick={() => handleUpdateStatus(req.id, 'Approved')}
-                        disabled={updateStatus.isPending}
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        className="flex-1 h-8 text-xs font-semibold"
-                        onClick={() => handleUpdateStatus(req.id, 'Rejected')}
-                        disabled={updateStatus.isPending}
-                      >
-                        <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
-                      </Button>
+                      {!isPureAdmin && isBookingByHR(req) ? (
+                        <div className="w-full text-center text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md py-1.5 px-2 flex items-center justify-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                          Awaiting Admin Approval
+                        </div>
+                      ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="success"
+                            className="flex-1 h-8 text-xs font-semibold"
+                            onClick={() => handleUpdateStatus(req.id, 'Approved')}
+                            disabled={updateStatus.isPending}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            className="flex-1 h-8 text-xs font-semibold"
+                            onClick={() => handleUpdateStatus(req.id, 'Rejected')}
+                            disabled={updateStatus.isPending}
+                          >
+                            <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}

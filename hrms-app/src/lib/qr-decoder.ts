@@ -10,6 +10,8 @@
  * - Smart asset code extraction (Laptop ID, Employee Code, URL parameters)
  */
 
+import jsQR from 'jsqr'
+
 export interface DecodedResult {
   text: string
   format: 'qr_code' | 'code_128' | 'template_match' | 'filename_match' | 'native'
@@ -665,8 +667,19 @@ export function decodeQrFromImage(canvas: HTMLCanvasElement): string | null {
 
   const w = canvas.width
   const h = canvas.height
+  if (w <= 0 || h <= 0) return null
   const imgData = ctx.getImageData(0, 0, w, h)
   const data = imgData.data
+
+  // Primary: battle-tested jsQR decoder (full perspective transform, alignment patterns & Reed-Solomon EC)
+  try {
+    const decoded = jsQR(data, w, h, { inversionAttempts: 'attemptBoth' })
+    if (decoded?.data && decoded.data.trim()) {
+      return decoded.data.trim()
+    }
+  } catch {
+    // Fall through to legacy decoder
+  }
 
   // Try multiple threshold passes: Otsu, 128, 85, 170, and Inverted
   const passes: { invert: boolean; th: number }[] = [
@@ -841,12 +854,27 @@ export async function decodeBarcodeOrQrFromBlob(
   ctx.drawImage(img, 0, 0, w, h)
   URL.revokeObjectURL(objectUrl)
 
-  // Step 3: Pure-JS QR Code Decoder
+  // Step 3: Pure-JS QR Code Decoder (full scale + downscaled pass for noisy phone photos)
   try {
     const qrText = decodeQrFromImage(canvas)
     if (qrText) {
       console.info('[Decoder] Successfully decoded via pure-JS QR reader:', qrText)
       return qrText
+    }
+    if (Math.max(w, h) > 640) {
+      const scaleSmall = 640 / Math.max(w, h)
+      const smallCanvas = document.createElement('canvas')
+      smallCanvas.width = Math.round(w * scaleSmall)
+      smallCanvas.height = Math.round(h * scaleSmall)
+      const smallCtx = smallCanvas.getContext('2d', { willReadFrequently: true })
+      if (smallCtx) {
+        smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height)
+        const smallQr = decodeQrFromImage(smallCanvas)
+        if (smallQr) {
+          console.info('[Decoder] Successfully decoded via downscaled QR pass:', smallQr)
+          return smallQr
+        }
+      }
     }
   } catch (e) {
     console.warn('[Decoder] Pure-JS QR decoding warning:', e)

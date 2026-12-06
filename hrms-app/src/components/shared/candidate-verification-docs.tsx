@@ -61,30 +61,138 @@ export function DocumentPreviewModal({
   doc: CandidateVerificationDoc | null
   candidateName?: string
 }) {
+  const [textPreview, setTextPreview] = useState<string | null>(null)
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+
+  const fileSrc = doc?.fileData || doc?.fileUrl || ''
+
+  const isImage = Boolean(
+    doc && (
+      doc.fileType?.includes('image') ||
+      /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(doc.fileName || '') ||
+      fileSrc.startsWith('data:image/')
+    )
+  )
+
+  const isPdf = Boolean(
+    doc && (
+      doc.fileType?.includes('pdf') ||
+      /\.pdf$/i.test(doc.fileName || '') ||
+      fileSrc.startsWith('data:application/pdf')
+    )
+  )
+
+  const isText = Boolean(
+    doc && !isImage && !isPdf && (
+      doc.fileType?.startsWith('text/') ||
+      doc.fileType?.includes('json') ||
+      /\.(txt|log|csv|json|md|xml)$/i.test(doc.fileName || '') ||
+      fileSrc.startsWith('data:text/')
+    )
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    let createdUrl: string | null = null
+    setTextPreview(null)
+    setPdfBlobUrl(null)
+
+    if (!open || !fileSrc) {
+      setPreviewLoading(false)
+      return
+    }
+
+    if (isPdf && /^https?:\/\//i.test(fileSrc)) {
+      setPreviewLoading(true)
+      fetch(fileSrc)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          return res.arrayBuffer()
+        })
+        .then((buf) => {
+          if (cancelled) return
+          const blob = new Blob([buf], { type: 'application/pdf' })
+          createdUrl = URL.createObjectURL(blob)
+          setPdfBlobUrl(createdUrl)
+        })
+        .catch(() => {
+          if (!cancelled) setPdfBlobUrl(null)
+        })
+        .finally(() => {
+          if (!cancelled) setPreviewLoading(false)
+        })
+    } else if (isText) {
+      setPreviewLoading(true)
+      const loadText = async () => {
+        if (fileSrc.startsWith('data:')) {
+          const commaIdx = fileSrc.indexOf(',')
+          const raw = commaIdx >= 0 ? fileSrc.slice(commaIdx + 1) : ''
+          return fileSrc.includes(';base64,') ? atob(raw) : decodeURIComponent(raw)
+        }
+        const res = await fetch(fileSrc)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return await res.text()
+      }
+      loadText()
+        .then((txt) => {
+          if (!cancelled) setTextPreview(txt)
+        })
+        .catch(() => {
+          if (!cancelled) setTextPreview(null)
+        })
+        .finally(() => {
+          if (!cancelled) setPreviewLoading(false)
+        })
+    }
+
+    return () => {
+      cancelled = true
+      if (createdUrl) URL.revokeObjectURL(createdUrl)
+    }
+  }, [open, fileSrc, isPdf, isText])
+
   if (!doc) return null
 
-  const isImage =
-    doc.fileType?.includes('image') ||
-    /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(doc.fileName || '')
-
-  const isPdf =
-    doc.fileType?.includes('pdf') ||
-    /\.pdf$/i.test(doc.fileName || '') ||
-    doc.fileData?.startsWith('data:application/pdf')
-
-  const handleDownload = () => {
-    if (!doc.fileData) {
+  const handleDownload = async () => {
+    if (!fileSrc) {
       toast.error('Document data not available for download.')
       return
     }
-    const a = document.createElement('a')
-    a.href = doc.fileData
-    a.download = doc.fileName || `${doc.title.replace(/\s+/g, '_')}.pdf`
-    a.target = '_blank'
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    toast.success(`Downloading ${doc.fileName || doc.title}`)
+    const downloadName = doc.fileName || `${doc.title.replace(/\s+/g, '_')}.pdf`
+    setDownloading(true)
+    try {
+      let hrefToDownload = fileSrc
+      let revokeAfter = false
+
+      if (/^https?:\/\//i.test(fileSrc)) {
+        // Fetch as Blob so cross-origin Supabase Storage URLs download with the exact filename
+        // instead of opening raw content in a new browser tab.
+        const res = await fetch(fileSrc)
+        if (!res.ok) throw new Error(`Download failed (HTTP ${res.status})`)
+        const blob = await res.blob()
+        hrefToDownload = URL.createObjectURL(blob)
+        revokeAfter = true
+      }
+
+      const a = document.createElement('a')
+      a.href = hrefToDownload
+      a.download = downloadName
+      a.rel = 'noopener noreferrer'
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+
+      if (revokeAfter) {
+        setTimeout(() => URL.revokeObjectURL(hrefToDownload), 5000)
+      }
+      toast.success(`Downloading ${downloadName}`)
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to download document.')
+    } finally {
+      setDownloading(false)
+    }
   }
 
   return (
@@ -108,30 +216,41 @@ export function DocumentPreviewModal({
                 size="sm"
                 variant="outline"
                 onClick={handleDownload}
+                disabled={downloading}
                 className="h-8 text-xs gap-1.5 border-indigo-200 text-indigo-700 hover:bg-indigo-50"
               >
-                <Download className="h-3.5 w-3.5" /> Download
+                <Download className="h-3.5 w-3.5" /> {downloading ? 'Downloading...' : 'Download'}
               </Button>
             </div>
           </div>
         </DialogHeader>
 
         <div className="flex-1 overflow-y-auto p-4 flex items-center justify-center bg-slate-100 min-h-[350px]">
-          {doc.fileData ? (
-            isImage ? (
+          {fileSrc ? (
+            previewLoading ? (
+              <div className="text-center p-8 text-muted-foreground text-xs">
+                Loading document preview...
+              </div>
+            ) : isImage ? (
               <div className="max-h-[65vh] flex items-center justify-center">
                 <img
-                  src={doc.fileData}
+                  src={fileSrc}
                   alt={doc.title}
                   className="max-h-[60vh] max-w-full rounded-lg shadow-md object-contain border bg-white"
                 />
               </div>
             ) : isPdf ? (
               <iframe
-                src={doc.fileData}
+                src={pdfBlobUrl || fileSrc}
                 title={doc.title}
                 className="w-full h-[65vh] rounded-lg border bg-white shadow-sm"
               />
+            ) : isText && textPreview !== null ? (
+              <div className="w-full h-[65vh] rounded-lg border bg-white shadow-sm overflow-auto p-4">
+                <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap break-words m-0">
+                  {textPreview || '(Empty file)'}
+                </pre>
+              </div>
             ) : (
               <div className="text-center p-8 bg-white rounded-xl shadow-sm border max-w-md">
                 <FileCheck className="h-12 w-12 text-indigo-600 mx-auto mb-3" />
@@ -139,8 +258,8 @@ export function DocumentPreviewModal({
                 <p className="text-xs text-muted-foreground mb-4">
                   Softcopy uploaded successfully. Click below to download or view with your system viewer.
                 </p>
-                <Button size="sm" onClick={handleDownload} className="gap-2 bg-indigo-600 text-white">
-                  <Download className="h-4 w-4" /> Download Softcopy ({doc.fileSize || 'Attachment'})
+                <Button size="sm" onClick={handleDownload} disabled={downloading} className="gap-2 bg-indigo-600 text-white">
+                  <Download className="h-4 w-4" /> {downloading ? 'Downloading...' : `Download Softcopy (${doc.fileSize || 'Attachment'})`}
                 </Button>
               </div>
             )

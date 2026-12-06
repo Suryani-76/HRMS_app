@@ -15,8 +15,6 @@ import {
 } from '@/lib/barcode'
 import {
   decodeBarcodeOrQrFromBlob,
-  decodeQrFromImage,
-  decodeCode128FromImage,
   extractAssetCodeFromText,
 } from '@/lib/qr-decoder'
 import { useAuth } from '@/features/auth/auth-context'
@@ -37,7 +35,6 @@ import {
   CheckCircle2,
   ArrowRight,
   ShieldCheck,
-  Camera,
   Upload,
   ExternalLink,
   Copy,
@@ -77,10 +74,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
   const [scanInput, setScanInput] = useState('')
   const scanInputRef = useRef<HTMLInputElement>(null)
 
-  // Camera Barcode Scanning State
-  const [cameraActive, setCameraActive] = useState(false)
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const streamRef = useRef<MediaStream | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Generate full details QR code when selected item changes
@@ -383,103 +376,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [allAllocations])
 
-  // Camera controls
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop())
-      streamRef.current = null
-    }
-    setCameraActive(false)
-  }
-
-  const startCamera = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-      })
-      streamRef.current = stream
-      setCameraActive(true)
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream
-          videoRef.current.play()
-          detectFromVideo()
-        }
-      }, 200)
-    } catch {
-      toast.error('Unable to access camera. Please enter or paste the barcode code.')
-    }
-  }
-
-  const detectFromVideo = () => {
-    if (!videoRef.current) return
-
-    const video = videoRef.current
-    const hasNativeDetector = 'BarcodeDetector' in window
-
-    let nativeDetector: any = null
-    if (hasNativeDetector) {
-      try {
-        nativeDetector = new (window as any).BarcodeDetector({
-          formats: ['code_128', 'code_39', 'qr_code', 'ean_13'],
-        })
-      } catch {
-        nativeDetector = null
-      }
-    }
-
-    const offscreenCanvas = document.createElement('canvas')
-    offscreenCanvas.width = 400
-    offscreenCanvas.height = 300
-    const offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true })
-
-    const interval = setInterval(async () => {
-      if (!videoRef.current || videoRef.current.paused || videoRef.current.ended) {
-        clearInterval(interval)
-        return
-      }
-
-      // Method 1: Native BarcodeDetector if available
-      if (nativeDetector) {
-        try {
-          const detected = await nativeDetector.detect(videoRef.current)
-          if (detected && detected.length > 0 && detected[0].rawValue) {
-            clearInterval(interval)
-            stopCamera()
-            handleBarcodeScanned(detected[0].rawValue)
-            return
-          }
-        } catch {}
-      }
-
-      // Method 2: Pure-JS frame capture fallback (high-res so dense QR modules resolve accurately)
-      if (offscreenCtx && video.videoWidth > 0 && video.videoHeight > 0) {
-        try {
-          const targetW = Math.min(video.videoWidth, 960)
-          const targetH = Math.min(video.videoHeight, 720)
-          if (offscreenCanvas.width !== targetW || offscreenCanvas.height !== targetH) {
-            offscreenCanvas.width = targetW
-            offscreenCanvas.height = targetH
-          }
-          offscreenCtx.drawImage(video, 0, 0, targetW, targetH)
-          const qr = decodeQrFromImage(offscreenCanvas) || decodeCode128FromImage(offscreenCanvas)
-          if (qr) {
-            clearInterval(interval)
-            stopCamera()
-            handleBarcodeScanned(qr)
-            return
-          }
-        } catch {}
-      }
-    }, 350)
-  }
-
-  useEffect(() => {
-    if (!scanModalOpen) {
-      stopCamera()
-    }
-  }, [scanModalOpen])
-
   // Handle barcode / QR code image file upload with pure-JS decoders & fallbacks
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -699,7 +595,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
       setScanModalOpen(false)
       setScanInput('')
       setQuickLookupCode(found.laptopCode)
-      stopCamera()
       toast.success(
         `Verified Asset: ${found.laptopCode} belongs to ${found.employee.first_name} ${found.employee.last_name} (${found.employee.employee_code})`
       )
@@ -936,7 +831,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
               onClick={() => setScanModalOpen(true)}
               className="bg-white text-indigo-950 hover:bg-indigo-50 font-semibold text-xs shadow-sm h-10 px-4"
             >
-              <QrCode className="mr-2 h-4 w-4 text-indigo-600" /> Camera &amp; QR Scanner
+              <QrCode className="mr-2 h-4 w-4 text-indigo-600" /> QR Scanner
             </Button>
           </div>
         ) : (
@@ -994,15 +889,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
                   className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs h-11 px-5 rounded-xl shadow-sm flex items-center gap-1.5"
                 >
                   <Search className="h-4 w-4" /> Get All Details
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setScanModalOpen(true)}
-                  className="text-xs h-11 px-3.5 rounded-xl border-slate-200 text-slate-700 hover:bg-slate-100"
-                  title="Camera scan or barcode gun"
-                >
-                  <Camera className="h-4 w-4 text-indigo-600" />
                 </Button>
                 <label
                   className="cursor-pointer inline-flex items-center justify-center text-xs h-11 px-3.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 bg-white shadow-xs"
@@ -1230,20 +1116,9 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
                 Scan or Enter Laptop QR Code / Barcode
               </DialogTitle>
               <DialogDescription>
-                Point camera at the QR code, use a barcode scanner, or enter the Laptop ID (e.g. <code>LP-2026-136</code>).
+                Upload a QR code image, use a barcode scanner, or enter the Laptop ID (e.g. <code>LP-2026-136</code>).
               </DialogDescription>
             </DialogHeader>
-
-            {/* Camera Viewfinder if Camera Active */}
-            {cameraActive && (
-              <div className="relative rounded-xl overflow-hidden border-2 border-indigo-500 bg-black aspect-video flex items-center justify-center">
-                <video ref={videoRef} className="w-full h-full object-cover" autoPlay playsInline muted />
-                <div className="absolute inset-x-8 inset-y-6 border-2 border-dashed border-red-500 rounded-lg pointer-events-none animate-pulse" />
-                <div className="absolute bottom-2 bg-black/70 text-white text-[10px] px-2 py-0.5 rounded">
-                  Align QR code within target box
-                </div>
-              </div>
-            )}
 
             <form
               onSubmit={(e) => {
@@ -1256,14 +1131,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-700">QR / Laptop Code Input</label>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={cameraActive ? stopCamera : startCamera}
-                      className="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1"
-                    >
-                      <Camera className="h-3.5 w-3.5" /> {cameraActive ? 'Stop Camera' : 'Camera Scan'}
-                    </button>
-                    <label className="text-[11px] text-slate-500 hover:text-slate-700 cursor-pointer flex items-center gap-1">
+                    <label className="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold cursor-pointer flex items-center gap-1">
                       <Upload className="h-3.5 w-3.5" /> Upload Image
                       <input
                         ref={fileInputRef}

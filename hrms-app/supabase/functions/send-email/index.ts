@@ -1,13 +1,25 @@
 // Supabase Edge Function: send-email
-// Serves transactional emails via OKLUT SMTP (kindle.herosite.pro:465 SSL)
+// Serves transactional emails via Resend API (primary when RESEND_API_KEY is set)
+// with automatic fallback to OKLUT SMTP (kindle.herosite.pro:465 SSL).
 // Also drains the EMAIL_PENDING retry queue when invoked with { "drain": true }.
 
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts"
+declare const Deno: {
+  env: { get(key: string): string | undefined }
+  connectTls(options: { hostname: string; port: number }): Promise<{
+    read(p: Uint8Array): Promise<number | null>
+    write(p: Uint8Array): Promise<number>
+    close(): void
+  }>
+  serve(handler: (req: Request) => Response | Promise<Response>): void
+}
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
+
+const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY') || ''
+const RESEND_FROM_EMAIL = Deno.env.get('RESEND_FROM_EMAIL') || 'hr@oklut.com'
 
 const SMTP_HOST = Deno.env.get('SMTP_HOST') || 'kindle.herosite.pro'
 const SMTP_PORT = parseInt(Deno.env.get('SMTP_PORT') || '465')
@@ -19,6 +31,77 @@ const SUPABASE_SERVICE_KEY =
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || ''
 
 const MAX_QUEUE_ATTEMPTS = 3
+
+async function sendViaResend({
+  to,
+  subject,
+  html,
+  fromName = 'OKLUT Human Resources',
+}: {
+  to: string
+  subject: string
+  html: string
+  fromName?: string
+}): Promise<{ success: boolean; provider: 'resend'; id: string; response: string }> {
+  const plainText = html
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: `${fromName} <${RESEND_FROM_EMAIL}>`,
+      to: [to],
+      reply_to: SMTP_USER,
+      subject,
+      html,
+      text: plainText,
+    }),
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(`Resend API error (${res.status}): ${data?.message || data?.name || JSON.stringify(data)}`)
+  }
+
+  return {
+    success: true,
+    provider: 'resend',
+    id: data?.id || '',
+    response: `Resend OK id=${data?.id || 'sent'}`,
+  }
+}
+
+async function sendEmail({
+  to,
+  subject,
+  html,
+  fromName = 'OKLUT Human Resources',
+}: {
+  to: string
+  subject: string
+  html: string
+  fromName?: string
+}): Promise<{ success: boolean; provider: 'resend' | 'smtp'; response: string; id?: string }> {
+  if (RESEND_API_KEY) {
+    try {
+      const resendRes = await sendViaResend({ to, subject, html, fromName })
+      console.log(`[send-email] Delivered via Resend to ${to} (id=${resendRes.id})`)
+      return resendRes
+    } catch (resendErr: any) {
+      console.warn(`[send-email] Resend failed, falling back to SMTP:`, resendErr?.message || resendErr)
+    }
+  }
+  const smtpRes = await sendSmtpEmail({ to, subject, html, fromName })
+  return { ...smtpRes, provider: 'smtp' }
+}
 
 async function sendSmtpEmail({
   to,
@@ -267,13 +350,14 @@ async function drainEmailQueue(limit = 10) {
     if (!claimed) continue // another drain worker already took it
 
     try {
-      const result = await sendSmtpEmail({ to, subject, html })
+      const result = await sendEmail({ to, subject, html })
       await updateAuditLog(row.id, {
         action: 'EMAIL_SENT',
         entity_type: row.entity_type || (details.alertType as string) || 'candidate_update',
         details: {
           ...details,
-          channel: 'supabase-edge-drain',
+          channel: result.provider === 'resend' ? 'supabase-edge-resend-drain' : 'supabase-edge-drain',
+          provider: result.provider,
           messageId: result.response,
           delivered_at: new Date().toISOString(),
         },
@@ -306,7 +390,7 @@ async function drainEmailQueue(limit = 10) {
   }
 }
 
-serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -332,9 +416,9 @@ serve(async (req) => {
       })
     }
 
-    const result = await sendSmtpEmail({ to, subject, html, fromName })
+    const result = await sendEmail({ to, subject, html, fromName })
 
-    return new Response(JSON.stringify({ success: true, result }), {
+    return new Response(JSON.stringify({ success: true, provider: result.provider, result }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (error: any) {

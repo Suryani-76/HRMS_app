@@ -34,11 +34,33 @@ const FALLBACK_EMPLOYEES = [
 ]
 
 function smtpDevPlugin(): Plugin {
+  const readLocalEnv = (key: string): string => {
+    if (process.env[key]) return process.env[key] as string
+    try {
+      const envPath = path.resolve(import.meta.dirname, '.env')
+      if (fs.existsSync(envPath)) {
+        const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/)
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed || trimmed.startsWith('#')) continue
+          const eqIdx = trimmed.indexOf('=')
+          if (eqIdx > 0 && trimmed.slice(0, eqIdx).trim() === key) {
+            return trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '')
+          }
+        }
+      }
+    } catch {}
+    return ''
+  }
+
+  const RESEND_API_KEY = readLocalEnv('RESEND_API_KEY')
+  const RESEND_FROM_EMAIL = readLocalEnv('RESEND_FROM_EMAIL') || 'hr@oklut.com'
+
   const SMTP_CONFIG = {
-    host: process.env.SMTP_HOST || 'kindle.herosite.pro',
-    port: parseInt(process.env.SMTP_PORT || '465'),
-    user: process.env.SMTP_USER || 'hr@oklut.com',
-    pass: process.env.SMTP_PASS || 'Hr@oklut25$',
+    host: readLocalEnv('SMTP_HOST') || 'kindle.herosite.pro',
+    port: parseInt(readLocalEnv('SMTP_PORT') || '465'),
+    user: readLocalEnv('SMTP_USER') || 'hr@oklut.com',
+    pass: readLocalEnv('SMTP_PASS') || 'Hr@oklut25$',
     fromName: 'OKLUT Human Resources',
   }
 
@@ -331,6 +353,45 @@ function smtpDevPlugin(): Plugin {
     const nextPromise = smtpQueue.catch(() => {}).then(task)
     smtpQueue = nextPromise
     return nextPromise
+  }
+
+  async function sendEmailResendOrSmtp({ to, subject, html }: { to: string; subject: string; html: string }): Promise<{ success: boolean; messageId?: string; provider: 'resend' | 'smtp' }> {
+    const cleanTo = (to || '').trim().replace(/^<|>$/g, '').trim()
+    if (RESEND_API_KEY) {
+      try {
+        const plainText = (html || '')
+          .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+          .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${RESEND_API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: `${SMTP_CONFIG.fromName} <${RESEND_FROM_EMAIL}>`,
+            to: [cleanTo],
+            reply_to: SMTP_CONFIG.user,
+            subject,
+            html,
+            text: plainText,
+          }),
+        })
+        const data: any = await res.json().catch(() => ({}))
+        if (res.ok && data?.id) {
+          console.log(`✅ [Vite-Resend] Email delivered to ${cleanTo} (id=${data.id})`)
+          return { success: true, messageId: data.id, provider: 'resend' }
+        }
+        console.warn(`[Vite-Resend] Rejected (${res.status}: ${data?.message || 'error'}), falling back to SMTP`)
+      } catch (resendErr: any) {
+        console.warn(`[Vite-Resend] Error (${resendErr?.message}), falling back to SMTP`)
+      }
+    }
+    const smtpRes = await sendEmailTlsQueued({ to: cleanTo, subject, html })
+    return { ...smtpRes, provider: 'smtp' }
   }
 
   // Headless broadcaster for a job opening (runs without any user login)
@@ -693,11 +754,11 @@ function smtpDevPlugin(): Plugin {
                   res.end(JSON.stringify({ success: false, message: 'Missing to, subject, or html' }))
                   return
                 }
-                console.log(`[Vite-SMTP] Dispatching email to: ${to} (Ref: ${refId || 'N/A'})...`)
-                const sendResult = await sendEmailTlsQueued({ to, subject, html })
-                console.log(`✅ [Vite-SMTP] Email delivered to ${to}`)
+                console.log(`[Vite-Mailer] Dispatching email to: ${to} (Ref: ${refId || 'N/A'})...`)
+                const sendResult = await sendEmailResendOrSmtp({ to, subject, html })
+                console.log(`✅ [Vite-Mailer] Email delivered via ${sendResult.provider} to ${to}`)
                 res.setHeader('Content-Type', 'application/json')
-                res.end(JSON.stringify({ success: true, message: `Email delivered to ${to}`, messageId: sendResult?.messageId }))
+                res.end(JSON.stringify({ success: true, provider: sendResult.provider, message: `Email delivered to ${to}`, messageId: sendResult?.messageId }))
               } catch (err: any) {
                 console.error(`❌ [Vite-SMTP] Delivery error:`, err?.message)
                 res.statusCode = 500
@@ -851,8 +912,8 @@ function smtpDevPlugin(): Plugin {
                   const claimedRows = await claimRes.json().catch(() => [])
                   if (!Array.isArray(claimedRows) || claimedRows.length === 0) continue
 
-                  console.log(`[Vite-SMTP Background] Delivering pending email to: ${to} (Ref: ${refId || 'N/A'})...`)
-                  const bgSendResult = await sendEmailTlsQueued({ to, subject, html })
+                  console.log(`[Vite-Mailer Background] Delivering pending email to: ${to} (Ref: ${refId || 'N/A'})...`)
+                  const bgSendResult = await sendEmailResendOrSmtp({ to, subject, html })
 
                   await fetch(`${supabaseUrl}/rest/v1/audit_logs?id=eq.${item.id}`, {
                     method: 'PATCH',

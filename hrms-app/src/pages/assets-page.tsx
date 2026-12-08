@@ -207,13 +207,39 @@ export default function AssetsPage() {
       return
     }
 
-    const asset = assets.find(a => a.id === incidentAssetId)
-    if (!asset) return
-    const targetEmployeeId = asset.assigned_to || employee?.id
+    const isStandardFallback = incidentAssetId.startsWith('__standard__:')
+    const standardAssetType = isStandardFallback ? incidentAssetId.replace('__standard__:', '') : ''
+
+    let asset = isStandardFallback ? undefined : assets.find(a => a.id === incidentAssetId)
+    let resolvedAssetId = incidentAssetId
+    const targetEmployeeId = asset?.assigned_to || employee?.id
     if (!targetEmployeeId) {
       toast.error('Selected asset has no assigned employee.')
       return
     }
+
+    if (isStandardFallback && standardAssetType) {
+      const empCode = employee?.employee_code || targetEmployeeId.slice(0, 8).toUpperCase()
+      const generatedSerial = `${standardAssetType.replace(/\s+/g, '-').toUpperCase()}-${empCode}`
+      const { data: createdAsset, error: createAssetErr } = await supabase
+        .from('assets')
+        .insert({
+          type: standardAssetType,
+          serial_number: generatedSerial,
+          assigned_to: targetEmployeeId,
+          status: incidentType,
+        })
+        .select()
+        .single()
+      if (createAssetErr || !createdAsset) {
+        toast.error(`Unable to register asset for incident: ${createAssetErr?.message || 'Unknown error'}`)
+        return
+      }
+      asset = createdAsset as Asset & { employee?: Employee }
+      resolvedAssetId = createdAsset.id
+    }
+
+    if (!asset) return
 
     const prevLosses = incidents.filter(i => i.employee_id === targetEmployeeId && i.incident_type === 'Lost' && i.asset?.type === 'ID Card').length
     const defaultPenalty = computeIncidentPenalty(asset.type, incidentType, prevLosses)
@@ -221,7 +247,7 @@ export default function AssetsPage() {
 
     try {
       const { error } = await supabase.from('asset_incidents').insert({
-        asset_id: incidentAssetId,
+        asset_id: resolvedAssetId,
         employee_id: targetEmployeeId,
         incident_type: incidentType,
         report: incidentReport,
@@ -234,7 +260,7 @@ export default function AssetsPage() {
         return
       }
 
-      await supabase.from('assets').update({ status: incidentType }).eq('id', incidentAssetId)
+      await supabase.from('assets').update({ status: incidentType }).eq('id', resolvedAssetId)
 
       toast.success(`Incident reported. Applicable penalty: ₹${penalty.toLocaleString('en-IN')}`)
       setIncidentDialog(false)
@@ -497,9 +523,19 @@ Date:               ______________________
               <Select value={incidentAssetId} onValueChange={setIncidentAssetId}>
                 <SelectTrigger><SelectValue placeholder="Select Asset" /></SelectTrigger>
                 <SelectContent>
-                  {assets.filter(a => a.assigned_to === employee?.id || isManager).map(a => (
-                    <SelectItem key={a.id} value={a.id}>{a.type} - {a.serial_number}</SelectItem>
-                  ))}
+                  {(() => {
+                    const selectableAssets = assets.filter(a => a.assigned_to === employee?.id || isManager)
+                    if (selectableAssets.length > 0) {
+                      return selectableAssets.map(a => (
+                        <SelectItem key={a.id} value={a.id}>{a.type} - {a.serial_number}</SelectItem>
+                      ))
+                    }
+                    return ['Laptop', 'ID Card', 'Charger', 'Mobile Device'].map((stdType) => (
+                      <SelectItem key={stdType} value={`__standard__:${stdType}`}>
+                        {stdType} ({employee?.employee_code || 'Assigned Equipment'})
+                      </SelectItem>
+                    ))
+                  })()}
                 </SelectContent>
               </Select>
             </div>
@@ -520,12 +556,15 @@ Date:               ______________________
             </div>
             {(() => {
               const selectedAsset = assets.find((a) => a.id === incidentAssetId)
-              const estPenalty = selectedAsset ? computeIncidentPenalty(selectedAsset.type, incidentType, 0) : 0
+              const selectedType =
+                selectedAsset?.type ||
+                (incidentAssetId.startsWith('__standard__:') ? incidentAssetId.replace('__standard__:', '') : '')
+              const estPenalty = selectedType ? computeIncidentPenalty(selectedType, incidentType, 0) : 0
               return (
                 <div className="space-y-2 border-t pt-2">
-                  {selectedAsset && (
+                  {selectedType && (
                     <div className="flex items-center justify-between text-xs bg-amber-50 border border-amber-200 rounded-md px-3 py-2 text-amber-900">
-                      <span>Standard Policy Penalty ({selectedAsset.type} · {incidentType}):</span>
+                      <span>Standard Policy Penalty ({selectedType} · {incidentType}):</span>
                       <span className="font-mono font-bold">₹{estPenalty.toLocaleString('en-IN')}</span>
                     </div>
                   )}

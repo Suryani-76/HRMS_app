@@ -60,7 +60,6 @@ import { useAuth } from '@/features/auth/auth-context'
 import { formatDateTime } from '@/lib/format'
 import {
   PROJECT_DOC_TYPES,
-  GENERAL_DOC_NAMES,
   DOCUMENT_FORMAT_TYPES,
   isVideoFile,
   detectDocumentFormatFromFile,
@@ -457,13 +456,11 @@ function UploadDialog({
 
   const selectedProject = projects.find((p) => p.id === projectId)
   const docTypes = isProjectMode ? PROJECT_DOC_TYPES : DOCUMENT_FORMAT_TYPES
-  const docNameOptions = isProjectMode ? PROJECT_DOC_TYPES : GENERAL_DOC_NAMES
-  const [namePreset, setNamePreset] = useState('')
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const resolvedName = (name.trim() || namePreset).trim()
-    if (!resolvedName) { toast.error('Please enter or select a document name.'); return }
+    const resolvedName = name.trim()
+    if (!resolvedName) { toast.error('Please enter a document name.'); return }
     if (!ownerId) { toast.error('Please select an employee.'); return }
     if (!file) { toast.error('Please select a file to upload.'); return }
     if (isVideoFile(file)) {
@@ -520,35 +517,10 @@ function UploadDialog({
           {/* Document name */}
           <div className="space-y-2">
             <Label htmlFor="upload-doc-name">Document Name *</Label>
-            <Select
-              value={namePreset || '__custom__'}
-              onValueChange={(v) => {
-                if (v === '__custom__') {
-                  setNamePreset('')
-                  setName('')
-                } else {
-                  setNamePreset(v)
-                  setName(v)
-                }
-              }}
-            >
-              <SelectTrigger id="upload-doc-name-preset">
-                <SelectValue placeholder="Choose document name or enter custom" />
-              </SelectTrigger>
-              <SelectContent>
-                {docNameOptions.map((opt) => (
-                  <SelectItem key={opt} value={opt}>{opt}</SelectItem>
-                ))}
-                <SelectItem value="__custom__">Custom Document Name...</SelectItem>
-              </SelectContent>
-            </Select>
             <Input
               id="upload-doc-name"
               value={name}
-              onChange={(e) => {
-                setName(e.target.value)
-                if (namePreset && e.target.value !== namePreset) setNamePreset('')
-              }}
+              onChange={(e) => setName(e.target.value)}
               placeholder={isProjectMode ? 'e.g. Sprint 3 Deliverable' : 'e.g. Offer Letter, Salary Sheet, Agreement'}
               required
             />

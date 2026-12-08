@@ -219,24 +219,32 @@ export default function AssetsPage() {
     }
 
     if (isStandardFallback && standardAssetType) {
-      const empCode = employee?.employee_code || targetEmployeeId.slice(0, 8).toUpperCase()
-      const generatedSerial = `${standardAssetType.replace(/\s+/g, '-').toUpperCase()}-${empCode}`
-      const { data: createdAsset, error: createAssetErr } = await supabase
-        .from('assets')
-        .insert({
-          type: standardAssetType,
-          serial_number: generatedSerial,
-          assigned_to: targetEmployeeId,
-          status: incidentType,
-        })
-        .select()
-        .single()
-      if (createAssetErr || !createdAsset) {
-        toast.error(`Unable to register asset for incident: ${createAssetErr?.message || 'Unknown error'}`)
-        return
+      const existingSameType = assets.find(
+        (a) => a.assigned_to === targetEmployeeId && (a.type || '').toLowerCase() === standardAssetType.toLowerCase()
+      )
+      if (existingSameType) {
+        asset = existingSameType
+        resolvedAssetId = existingSameType.id
+      } else {
+        const empCode = employee?.employee_code || targetEmployeeId.slice(0, 8).toUpperCase()
+        const generatedSerial = `${standardAssetType.replace(/\s+/g, '-').toUpperCase()}-${empCode}`
+        const { data: createdAsset, error: createAssetErr } = await supabase
+          .from('assets')
+          .insert({
+            type: standardAssetType,
+            serial_number: generatedSerial,
+            assigned_to: targetEmployeeId,
+            status: incidentType,
+          })
+          .select()
+          .single()
+        if (createAssetErr || !createdAsset) {
+          toast.error(`Unable to register asset for incident: ${createAssetErr?.message || 'Unknown error'}`)
+          return
+        }
+        asset = createdAsset as Asset & { employee?: Employee }
+        resolvedAssetId = createdAsset.id
       }
-      asset = createdAsset as Asset & { employee?: Employee }
-      resolvedAssetId = createdAsset.id
     }
 
     if (!asset) return
@@ -524,17 +532,40 @@ Date:               ______________________
                 <SelectTrigger><SelectValue placeholder="Select Asset" /></SelectTrigger>
                 <SelectContent>
                   {(() => {
-                    const selectableAssets = assets.filter(a => a.assigned_to === employee?.id || isManager)
-                    if (selectableAssets.length > 0) {
-                      return selectableAssets.map(a => (
-                        <SelectItem key={a.id} value={a.id}>{a.type} - {a.serial_number}</SelectItem>
-                      ))
-                    }
-                    return ['Laptop', 'ID Card', 'Charger', 'Mobile Device'].map((stdType) => (
-                      <SelectItem key={stdType} value={`__standard__:${stdType}`}>
-                        {stdType} ({employee?.employee_code || 'Assigned Equipment'})
-                      </SelectItem>
-                    ))
+                    const rawSelectable = assets.filter(a => a.assigned_to === employee?.id || isManager)
+                    const seenKeys = new Set<string>()
+                    const uniqueAssets = rawSelectable.filter((a) => {
+                      const key = `${(a.type || '').toLowerCase()}|${(a.serial_number || '').toLowerCase()}|${a.assigned_to || ''}`
+                      if (seenKeys.has(key)) return false
+                      seenKeys.add(key)
+                      return true
+                    })
+
+                    const existingTypes = new Set(
+                      uniqueAssets
+                        .filter((a) => a.assigned_to === employee?.id)
+                        .map((a) => (a.type || '').toLowerCase())
+                    )
+                    const missingStandardTypes = !isManager
+                      ? ['Laptop', 'ID Card', 'Charger', 'Mobile Device'].filter(
+                          (stdType) => !existingTypes.has(stdType.toLowerCase())
+                        )
+                      : uniqueAssets.length === 0
+                        ? ['Laptop', 'ID Card', 'Charger', 'Mobile Device']
+                        : []
+
+                    return (
+                      <>
+                        {uniqueAssets.map(a => (
+                          <SelectItem key={a.id} value={a.id}>{a.type} - {a.serial_number}</SelectItem>
+                        ))}
+                        {missingStandardTypes.map((stdType) => (
+                          <SelectItem key={stdType} value={`__standard__:${stdType}`}>
+                            {stdType} ({employee?.employee_code || 'Assigned Equipment'})
+                          </SelectItem>
+                        ))}
+                      </>
+                    )
                   })()}
                 </SelectContent>
               </Select>

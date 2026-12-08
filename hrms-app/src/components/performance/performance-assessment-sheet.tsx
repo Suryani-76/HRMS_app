@@ -498,12 +498,12 @@ export function PerformanceAssessmentSheet() {
         </div>
 
         {/* Period & Clean Searchable Employee Dropdown */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 lg:shrink-0">
           {/* Period selector */}
-          <div className="flex items-center gap-1.5 text-xs">
-            <Calendar className="h-4 w-4 text-muted-foreground" />
+          <div className="flex items-center gap-1.5 text-xs shrink-0">
+            <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
             <Select value={period} onValueChange={setPeriod}>
-              <SelectTrigger className="h-9 w-32 text-xs font-medium">
+              <SelectTrigger className="h-9 w-[116px] text-xs font-medium">
                 <SelectValue placeholder="Period" />
               </SelectTrigger>
               <SelectContent>
@@ -518,13 +518,13 @@ export function PerformanceAssessmentSheet() {
 
           {/* HR / Reviewer Clean Searchable Employee Select */}
           {isReviewer && (
-            <div className="flex items-center gap-1.5 text-xs">
+            <div className="flex items-center gap-1.5 text-xs min-w-0">
               <SearchableEmployeeSelect
                 employees={allEmployees as any}
                 value={selectedEmpId}
                 onValueChange={setSelectedEmpId}
                 placeholder="Search candidate by name or code..."
-                className="w-72 h-9 text-xs"
+                className="w-56 2xl:w-72 h-9 text-xs"
                 renderLabel={(emp) => {
                   const sec = emp.id === activeEmployee?.id ? track : getEmployeeCategory(emp)
                   const sub = allSubmissions.find((s) => s.employeeId === emp.id)
@@ -538,7 +538,7 @@ export function PerformanceAssessmentSheet() {
             </div>
           )}
 
-          <Button variant="outline" size="sm" onClick={handleResetSheet} className="h-9 text-xs gap-1.5 text-muted-foreground">
+          <Button variant="outline" size="sm" onClick={handleResetSheet} className="h-9 text-xs gap-1.5 text-muted-foreground shrink-0">
             <RotateCcw className="h-3.5 w-3.5" /> Reset
           </Button>
         </div>

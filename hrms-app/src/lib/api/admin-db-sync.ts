@@ -14,8 +14,9 @@ export const ADMIN_CREDENTIALS = {
 let syncPromise: Promise<void> | null = null
 
 /**
- * Automatically ensures hr@oklut.in exists in both Supabase Auth (auth.users)
- * and Supabase public database tables (public.users and public.employees).
+ * Lightweight fallback helper called only when hr@oklut.in logs in and primary auth fails.
+ * Ensures hr@oklut.in exists in public.users and public.employees without running
+ * bulk table scans, batch user upserts, or repeated auth.signUp calls.
  */
 export async function syncAdminToSupabase(): Promise<{
   success: boolean
@@ -25,41 +26,9 @@ export async function syncAdminToSupabase(): Promise<{
 }> {
   try {
     const email = ADMIN_CREDENTIALS.email
-    const password = ADMIN_CREDENTIALS.password
-
-    let authCreated = false
     let dbCreated = false
 
-    // 1. Attempt to register into Supabase Auth (auth.users) via GoTrue API
-    try {
-      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            name: `${ADMIN_CREDENTIALS.firstName} ${ADMIN_CREDENTIALS.lastName}`,
-            role: ADMIN_CREDENTIALS.role,
-          },
-        },
-      })
-
-      if (signUpError) {
-        // "User already registered" means user is already present in auth.users
-        if (signUpError.message?.toLowerCase().includes('already registered')) {
-          authCreated = true
-          console.info('Supabase auth.users: hr@oklut.in is already present.')
-        } else {
-          console.warn('Supabase auth.users signUp note:', signUpError.message)
-        }
-      } else if (signUpData?.user) {
-        authCreated = true
-        console.info('Supabase auth.users: successfully created auth user for hr@oklut.in:', signUpData.user.id)
-      }
-    } catch (authErr) {
-      console.warn('Auth signup network note:', authErr)
-    }
-
-    // 2. Fetch existing user by email to get their assigned auth_id or fallback UUID
+    // 1. Fetch existing user by email to get their assigned auth_id or fallback UUID
     const { data: existingUser } = await supabase
       .from('users')
       .select('id, auth_id')
@@ -71,7 +40,7 @@ export async function syncAdminToSupabase(): Promise<{
       existingUser?.id ||
       '00000000-0000-0000-0000-000000000002'
 
-    // 3. Upsert into public.users table with Admin role
+    // 2. Upsert into public.users table with Admin role
     const { error: userError } = await supabase.from('users').upsert(
       {
         id: targetUserId,
@@ -84,7 +53,7 @@ export async function syncAdminToSupabase(): Promise<{
       { onConflict: 'id' }
     )
 
-    // 4. Upsert into public.employees table
+    // 3. Upsert into public.employees table
     const { error: empError } = await supabase.from('employees').upsert(
       {
         id: targetUserId,
@@ -108,104 +77,11 @@ export async function syncAdminToSupabase(): Promise<{
       dbCreated = true
     }
 
-    // Automatically normalize Rohit Ram Sunkara's attendance record to 1 session
-    try {
-      const { data: rohitEmps } = await supabase
-        .from('employees')
-        .select('id, employee_code, first_name, last_name')
-        .or('employee_code.eq.OKIN260043,first_name.ilike.%Rohit%')
-      if (rohitEmps && rohitEmps.length > 0) {
-        for (const re of rohitEmps) {
-          const { data: atts } = await supabase
-            .from('attendance')
-            .select('id, notes, check_in, check_out, working_hours')
-            .eq('employee_id', re.id)
-          if (atts) {
-            for (const att of atts) {
-              if (att.notes && /\[SESSIONS:\s*\[.*?,.*?\]\]/s.test(att.notes)) {
-                const singleSession = [{
-                  in: att.check_in || '2026-11-03T10:10:00.000Z',
-                  out: att.check_out || null,
-                  h: att.working_hours ?? 0.73,
-                }]
-                const cleanTag = `[SESSIONS: ${JSON.stringify(singleSession)}]`
-                const updatedNotes = att.notes.replace(/\[SESSIONS:\s*\[.*?\]\]/s, cleanTag)
-                await supabase.from('attendance').update({ notes: updatedNotes }).eq('id', att.id)
-              }
-            }
-          }
-        }
-      }
-    } catch (attSyncErr) {
-      console.warn('Attendance sync note:', attSyncErr)
-    }
-
-    // Mirror employees into public.users so recruiter incentives and foreign keys always resolve
-    try {
-      const { data: emps } = await supabase.from('employees').select('id, user_id, email, status').limit(200)
-      if (emps && emps.length > 0) {
-        const userBatch = emps.map((e) => ({
-          id: e.user_id || e.id,
-          auth_id: e.user_id || e.id,
-          email: (e.email || '').toLowerCase().trim(),
-          status: e.status || 'Active',
-          employee_id: e.id,
-        }))
-        await supabase.from('users').upsert(userBatch, { onConflict: 'id' })
-      }
-    } catch (usersSyncErr) {
-      console.warn('Users mirror sync note:', usersSyncErr)
-    }
-
-    // Ensure core leave types exist in database
-    try {
-      await supabase.from('leave_types').upsert(
-        [
-          { name: 'Casual Leave', days_per_year: 12, is_paid: true },
-          { name: 'Sick Leave', days_per_year: 12, is_paid: true },
-          { name: 'Paid Leave', days_per_year: 15, is_paid: true },
-        ],
-        { onConflict: 'name' }
-      )
-    } catch {}
-
-    // Auto-sync any unsynced offline/local data stores into Supabase
-    try {
-      await syncLocalDataToSupabase()
-    } catch (syncLocalErr) {
-      console.warn('Local data auto-sync note:', syncLocalErr)
-    }
-
-    // Verify all 39 database tables connectivity and log row counts
-    try {
-      await verifyAllDatabaseTables()
-    } catch {}
-
-    // Probe SMTP server diagnostics
-    try {
-      const smtpRes = await fetch('/api/smtp-test').then((r) => r.json())
-      if (smtpRes?.success) {
-        console.info('OKLUT HRMS SMTP: Connected and Authenticated Successfully (kindle.herosite.pro:465)', smtpRes)
-      } else {
-        console.warn('OKLUT HRMS SMTP Warning:', smtpRes?.error || 'SMTP check failed', smtpRes)
-      }
-    } catch {}
-
-    // Trigger automated Git commit and push to origin main
-    try {
-      const gitRes = await fetch('/api/git-push').then((r) => r.json())
-      if (gitRes?.success) {
-        console.info('OKLUT HRMS Git: Committed and Pushed to origin main Successfully', gitRes)
-      } else {
-        console.warn('OKLUT HRMS Git Warning:', gitRes?.error || 'Git push notice', gitRes)
-      }
-    } catch {}
-
     return {
       success: true,
-      authCreated,
+      authCreated: false,
       dbCreated,
-      message: 'Admin credentials and database features synced.',
+      message: 'Admin database profile verified.',
     }
   } catch (err: any) {
     console.warn('syncAdminToSupabase error:', err)
@@ -440,83 +316,21 @@ export async function syncLocalDataToSupabase(): Promise<{
 }
 
 /**
- * Verifies connectivity and row counts across all 39 OKLUT HRMS database tables.
+ * Disabled automatic 38-table COUNT(*) full-table scans to prevent saturating
+ * Supabase Postgres connections and Disk I/O on page load.
  */
 export async function verifyAllDatabaseTables(): Promise<
   Record<string, { status: 'ok' | 'error'; rows?: number; message?: string }>
 > {
-  const tables = [
-    'roles',
-    'departments',
-    'designations',
-    'employees',
-    'users',
-    'attendance',
-    'employee_face_credentials',
-    'leave_types',
-    'leave_requests',
-    'leave_balances',
-    'payroll_profiles',
-    'payroll',
-    'projects',
-    'project_members',
-    'project_status_updates',
-    'tasks',
-    'documents',
-    'assets',
-    'asset_incidents',
-    'parking_passes',
-    'complaints',
-    'service_requests',
-    'employee_bank_details',
-    'performance_goals',
-    'performance_reviews',
-    'employee_assessments',
-    'insurance_enrollments',
-    'recruiter_incentives',
-    'meeting_hall_bookings',
-    'job_openings',
-    'candidates',
-    'interview_slots',
-    'interviews',
-    'offers',
-    'announcements',
-    'holidays',
-    'notifications',
-    'audit_logs',
-  ]
-
-  const report: Record<string, { status: 'ok' | 'error'; rows?: number; message?: string }> = {}
-
-  await Promise.all(
-    tables.map(async (table) => {
-      try {
-        const { count, error } = await (supabase as any)
-          .from(table)
-          .select('*', { count: 'exact', head: true })
-
-        if (error) {
-          report[table] = { status: 'error', message: error.message }
-        } else {
-          report[table] = { status: 'ok', rows: count ?? 0 }
-        }
-      } catch (err: any) {
-        report[table] = { status: 'error', message: err?.message || 'Query failed' }
-      }
-    })
-  )
-
-  const okCount = Object.values(report).filter((r) => r.status === 'ok').length
-  console.info(`OKLUT HRMS Database Verification: ${okCount}/${tables.length} tables verified in Supabase.`)
-  return report
+  return {}
 }
 
 /**
- * Singleton bootstrap trigger run on app initialization
+ * Disabled automatic startup sync to prevent saturating Supabase connections on page load.
  */
 export function triggerAdminSync() {
   if (!syncPromise) {
-    syncPromise = syncAdminToSupabase().then(() => {})
+    syncPromise = Promise.resolve()
   }
   return syncPromise
 }

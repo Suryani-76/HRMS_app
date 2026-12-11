@@ -3,12 +3,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from 'react-router-dom'
 import { Toaster } from '@/components/ui/sonner'
 import { ThemeProvider } from '@/components/providers/theme-provider'
-import { AuthProvider } from '@/features/auth/auth-context'
+import { AuthProvider, useAuth } from '@/features/auth/auth-context'
 import { router } from '@/router'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import { SetupScreen } from '@/components/setup-screen'
 import { ErrorBoundary } from '@/components/shared/error-boundary'
-import { triggerAdminSync } from '@/lib/api/admin-db-sync'
 import { drainPendingEmails } from '@/lib/api/email'
 
 import { LaptopAutoCheckoutMonitor } from '@/components/shared/laptop-auto-checkout-monitor'
@@ -23,31 +22,39 @@ const queryClient = new QueryClient({
   },
 })
 
-export default function App() {
-  useEffect(() => {
-    triggerAdminSync()
+function EmailDrainMonitor() {
+  const { user, loading, isAdmin, isHR } = useAuth()
 
-    // Flush any queued EMAIL_PENDING rows that could not be sent immediately.
-    // Static hosting (GitHub Pages) has no backend, so the browser triggers the
-    // server-side drain worker instead.
+  useEffect(() => {
+    if (!isSupabaseConfigured || loading || !user || (!isAdmin && !isHR)) {
+      return
+    }
+
+    // Flush queued EMAIL_PENDING rows only when an authenticated HR/Admin user is signed in.
     const initialDrain = setTimeout(() => {
-      if (isSupabaseConfigured) void drainPendingEmails()
-    }, 5_000)
+      void drainPendingEmails()
+    }, 10_000)
     const drainInterval = setInterval(() => {
-      if (isSupabaseConfigured) void drainPendingEmails()
+      void drainPendingEmails()
     }, 180_000)
 
     return () => {
       clearTimeout(initialDrain)
       clearInterval(drainInterval)
     }
-  }, [])
+  }, [user, loading, isAdmin, isHR])
+
+  return null
+}
+
+export default function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <AuthProvider>
             <LaptopAutoCheckoutMonitor />
+            <EmailDrainMonitor />
             {isSupabaseConfigured ? (
               <RouterProvider router={router} />
             ) : (

@@ -142,7 +142,9 @@ Status: Verified Active IT Asset`
 }
 
 /**
- * Generates ASCII text for Code 128 barcodes containing all 5 employee details.
+ * Generates compact, high-reliability ASCII text for 1D Code 128 barcodes
+ * encoding both Laptop Code and Employee ID so 1D barcodes stay crisp and
+ * scannable from saved PNGs, screenshots, and handheld scanners.
  */
 export function generateFullAssetBarcodeText(params: {
   employeeName: string
@@ -151,12 +153,17 @@ export function generateFullAssetBarcodeText(params: {
   laptopCode: string
   seatingNumber: string
 }): string {
-  const cleanSeat = params.seatingNumber.replace(/·/g, '-')
-  return `Name: ${params.employeeName} | ID: ${params.employeeId} | Mail: ${params.employeeEmail} | Laptop: ${params.laptopCode} | Seating: ${cleanSeat}`
+  const lp = (params.laptopCode || '').trim()
+  const id = (params.employeeId || '').trim()
+  if (lp && id && lp.toLowerCase() !== id.toLowerCase()) {
+    return `${lp}|${id}`
+  }
+  return lp || id
 }
 
 /**
- * Generates a Barcode Data URL (PNG/JPEG) using JsBarcode.
+ * Generates a Barcode Data URL (PNG) using JsBarcode with integer bar widths
+ * and full ISO/IEC 15417 quiet zones for reliable optical & software decoding.
  */
 export function generateBarcodeDataUrl(
   text: string,
@@ -167,13 +174,13 @@ export function generateBarcodeDataUrl(
     JsBarcode(canvas, text, {
       format: 'CODE128',
       lineColor: '#0f172a',
-      width: options?.width ?? (text.length > 25 ? 1.4 : 2),
-      height: options?.height ?? (text.length > 25 ? 65 : 60),
-      displayValue: options?.displayValue ?? (text.length <= 25),
+      width: options?.width ?? 2,
+      height: options?.height ?? 68,
+      displayValue: options?.displayValue ?? (text.length <= 32),
       fontSize: 13,
       font: 'monospace',
       textMargin: 4,
-      margin: 8,
+      margin: 22,
       background: '#ffffff',
     })
     return canvas.toDataURL('image/png')

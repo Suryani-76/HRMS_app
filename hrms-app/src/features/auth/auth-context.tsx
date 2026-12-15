@@ -68,9 +68,9 @@ export function getAdminEmployee(userId?: string, email = 'hr@oklut.in'): Employ
     employment_type: 'Full-time',
     branch: 'HQ',
     department: {
-      id: '00000000-0000-4000-8000-0000000000d2',
-      name: 'HR',
-      code: 'HR',
+      id: isCeo ? '00000000-0000-4000-8000-0000000000d1' : '00000000-0000-4000-8000-0000000000d2',
+      name: isCeo ? 'Executive' : 'HR',
+      code: isCeo ? 'EXEC' : 'HR',
       created_at: new Date().toISOString(),
     },
     designation: {
@@ -698,26 +698,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const emailLower = (state?.email || employee?.email || '').toLowerCase().trim()
   const role = state?.role?.name ?? null
+  const roleLower = (role || '').toLowerCase().trim()
   const isAdmin =
     isAdminRole(role) ||
+    roleLower === 'ceo' ||
     emailLower === 'ceo@oklut.com' ||
     emailLower === 'hr@oklut.in' ||
-    emailLower.startsWith('admin@')
+    emailLower.startsWith('admin@') ||
+    emailLower.startsWith('ceo@')
   const deptNameStr = (typeof employee?.department === 'string' ? employee.department : employee?.department?.name || '').toLowerCase().trim()
   const desigNameStr = (typeof employee?.designation === 'string' ? employee.designation : employee?.designation?.name || '').toLowerCase().trim()
   const isHR =
-    role === 'HR' ||
-    ((emailLower === 'hr@oklut.com' ||
-      emailLower.startsWith('hr@') ||
-      emailLower.startsWith('hr.') ||
-      emailLower.startsWith('hr_')) &&
-      emailLower !== 'hr@oklut.in') ||
-    deptNameStr === 'hr' ||
-    deptNameStr.startsWith('hr ') ||
-    deptNameStr.includes('human resource') ||
-    desigNameStr === 'hr' ||
-    desigNameStr.startsWith('hr ') ||
-    desigNameStr.includes('human resource')
+    !isAdmin &&
+    (role === 'HR' ||
+      ((emailLower === 'hr@oklut.com' ||
+        emailLower.startsWith('hr@') ||
+        emailLower.startsWith('hr.') ||
+        emailLower.startsWith('hr_')) &&
+        emailLower !== 'hr@oklut.in') ||
+      deptNameStr === 'hr' ||
+      deptNameStr.startsWith('hr ') ||
+      deptNameStr.includes('human resource') ||
+      desigNameStr === 'hr' ||
+      desigNameStr.startsWith('hr ') ||
+      desigNameStr.includes('human resource'))
   const isManager = isManagerRole(role) || isAdmin || isHR
 
   return (

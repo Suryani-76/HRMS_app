@@ -143,11 +143,11 @@ export default function NotificationsPage() {
                       {n.type === 'success' ? '✓' : n.type === 'error' ? '!' : 'i'}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{n.title}</p>
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="min-w-0 flex-1 break-words text-sm font-medium text-slate-900 dark:text-slate-100">{n.title}</p>
                         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(n.created_at)}</span>
                       </div>
-                      {n.message && <p className="mt-0.5 text-sm text-muted-foreground">{n.message}</p>}
+                      {n.message && <p className="mt-0.5 break-words text-sm text-muted-foreground leading-relaxed">{n.message}</p>}
                     </div>
                   </Link>
                   <div className="flex items-center gap-1.5 shrink-0 self-center">

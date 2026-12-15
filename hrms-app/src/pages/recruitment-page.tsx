@@ -3910,7 +3910,19 @@ function DocumentationTab() {
   // Handle when HR verifies documents inside modal
   const handleDocsVerifiedInModal = async (cand: any) => {
     try {
-      const existingNotes = (cand as any)?.notes || ''
+      // Fetch latest notes from Supabase first so we NEVER overwrite [VERIFICATION_DOCS: {...}] with stale cand.notes!
+      let existingNotes = (cand as any)?.notes || ''
+      try {
+        const { data: freshCand } = await supabase
+          .from('candidates')
+          .select('notes')
+          .eq('id', cand.id)
+          .maybeSingle()
+        if (freshCand?.notes) {
+          existingNotes = freshCand.notes
+        }
+      } catch {}
+
       let updatedNotes = existingNotes
       if (!updatedNotes.includes('[DOCS_VERIFIED: true]')) {
         updatedNotes = `${updatedNotes}\n[DOCS_VERIFIED: true]`.trim()

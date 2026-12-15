@@ -1074,6 +1074,113 @@ export function buildFallbackOffer(candidate: PortalCandidate, job: PortalJobOpe
 
 const CANDIDATE_DOCS_KEY_PREFIX = 'hrms_candidate_docs_'
 
+/**
+ * Extracts the latest complete JSON object inside `[VERIFICATION_DOCS: {...}]`
+ * using balanced brace scanning (immune to nested arrays/objects ending in `}]`).
+ */
+function extractVerificationDocsJson(notes: string): string | null {
+  const marker = '[VERIFICATION_DOCS:'
+  const markerIdx = notes.lastIndexOf(marker)
+  if (markerIdx === -1) return null
+
+  const braceStart = notes.indexOf('{', markerIdx + marker.length)
+  if (braceStart === -1) return null
+
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = braceStart; i < notes.length; i++) {
+    const ch = notes[i]
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === '"') {
+        inString = false
+      }
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{') {
+      depth++
+    } else if (ch === '}') {
+      depth--
+      if (depth === 0) {
+        return notes.slice(braceStart, i + 1)
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Removes all `[VERIFICATION_DOCS: {...}]` blocks and any leftover orphaned `}]` fragments.
+ */
+function stripVerificationDocsBlocks(notes: string): string {
+  let result = notes || ''
+  const marker = '[VERIFICATION_DOCS:'
+  let safety = 0
+  while (result.includes(marker) && safety < 25) {
+    safety++
+    const idx = result.indexOf(marker)
+    const braceStart = result.indexOf('{', idx + marker.length)
+    if (braceStart === -1) {
+      result = result.slice(0, idx).trim()
+      break
+    }
+    let depth = 0
+    let inString = false
+    let escaped = false
+    let endIdx = -1
+    for (let i = braceStart; i < result.length; i++) {
+      const ch = result[i]
+      if (inString) {
+        if (escaped) escaped = false
+        else if (ch === '\\') escaped = true
+        else if (ch === '"') inString = false
+        continue
+      }
+      if (ch === '"') inString = true
+      else if (ch === '{') depth++
+      else if (ch === '}') {
+        depth--
+        if (depth === 0) {
+          endIdx = i + 1
+          while (endIdx < result.length && (result[endIdx] === ' ' || result[endIdx] === '\t')) endIdx++
+          if (result[endIdx] === ']') endIdx++
+          break
+        }
+      }
+    }
+    if (endIdx !== -1) {
+      result = `${result.slice(0, idx)}\n${result.slice(endIdx)}`.trim()
+    } else {
+      result = result.slice(0, idx).trim()
+      break
+    }
+  }
+  return result.replace(/^\s*\}\]\s*/gm, '').trim()
+}
+
+export function cacheCandidateVerificationDocsLocal(
+  candidateId: string,
+  submission: CandidateDocSubmission,
+  email?: string
+): void {
+  try {
+    const payload = {
+      ...submission,
+      candidateId,
+    }
+    localStorage.setItem(`${CANDIDATE_DOCS_KEY_PREFIX}${candidateId}`, JSON.stringify(payload))
+    if (email) {
+      localStorage.setItem(`${CANDIDATE_DOCS_KEY_PREFIX}${email.toLowerCase()}`, JSON.stringify(payload))
+    }
+  } catch {}
+}
+
 export function getCandidateVerificationDocs(
   candidateId: string,
   email?: string,
@@ -1092,16 +1199,29 @@ export function getCandidateVerificationDocs(
   const hasOfferReleasedNote = !!(candidateNotes && candidateNotes.includes('[OFFER_RELEASED: true]'))
   const hasDocsVerifiedNote = !!(candidateNotes && candidateNotes.includes('[DOCS_VERIFIED: true]'))
 
-  // 1. Try parsing from candidate notes first (DATABASE SOURCE OF TRUTH)
+  // 1. Try parsing from candidate notes first (DATABASE SOURCE OF TRUTH ACROSS ALL DEVICES)
   if (candidateNotes && candidateNotes.includes('[VERIFICATION_DOCS:')) {
     try {
-      const match = candidateNotes.match(/\[VERIFICATION_DOCS:\s*(\{.*?\})\]/s)
-      if (match && match[1]) {
-        const parsedMeta = JSON.parse(match[1])
+      const jsonStr = extractVerificationDocsJson(candidateNotes)
+      if (jsonStr) {
+        const parsedMeta = JSON.parse(jsonStr)
         if (parsedMeta && Array.isArray(parsedMeta.documents)) {
-          const uploadedCount = parsedMeta.documents.filter((d: any) => !!d.fileName).length
+          // Merge with default required slots so all 6/7 checklist items always appear cleanly on other devices
+          const defaults = createDefaultCandidateDocuments(isExperienced)
+          const remoteDocs: CandidateVerificationDoc[] = parsedMeta.documents
+          const mergedDocs: CandidateVerificationDoc[] = defaults.map((def) => {
+            const matchDoc = remoteDocs.find((rd) => rd.id === def.id || (rd.docType !== 'other' && rd.docType === def.docType))
+            return matchDoc ? { ...def, ...matchDoc, required: def.required } : def
+          })
+          for (const rd of remoteDocs) {
+            if (!mergedDocs.some((md) => md.id === rd.id)) {
+              mergedDocs.push(rd)
+            }
+          }
+
+          const uploadedCount = mergedDocs.filter((d: any) => !!d.fileName).length
           const isReallyVerified = uploadedCount > 0 && (hasDocsVerifiedNote || parsedMeta.status === 'verified')
-          const sub = {
+          const sub: CandidateDocSubmission = {
             candidateId,
             submittedAt: parsedMeta.submittedAt,
             status: uploadedCount === 0 ? 'draft' : isReallyVerified ? 'verified' : (parsedMeta.status || 'submitted'),
@@ -1109,7 +1229,7 @@ export function getCandidateVerificationDocs(
             offerReleasedAt: parsedMeta.offerReleasedAt,
             offerReleasedBy: parsedMeta.offerReleasedBy,
             termsAgreedAt: parsedMeta.termsAgreedAt,
-            documents: parsedMeta.documents,
+            documents: mergedDocs,
             overallNotes: parsedMeta.overallNotes,
           }
           return sub
@@ -1207,22 +1327,21 @@ export async function saveCandidateVerificationDocs(
     )
   }
 
-  // Database-first sync: update candidates table notes with document summary
+  // Database-first sync: update candidates table notes with document summary so ALL devices see uploads
   try {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidateId)
-    let query = supabase.from('candidates').select('notes, status')
+    let query = supabase.from('candidates').select('id, email, notes, status')
     if (isUuid) {
       query = query.eq('id', candidateId)
     } else if (email) {
-      query = query.eq('email', email)
+      query = query.ilike('email', email)
     } else {
       query = query.or(`temp_id.ilike.${candidateId},reference_id.ilike.${candidateId}`)
     }
 
     const { data: cand } = await query.maybeSingle()
     if (cand) {
-      const cleanNotes = (cand?.notes || '')
-        .replace(/\[VERIFICATION_DOCS:\s*\{.*?\}\]/gs, '')
+      const cleanNotes = stripVerificationDocsBlocks(cand?.notes || '')
         .replace(/\[OFFER_RELEASED:\s*(true|false)\]/gi, '')
         .replace(/\[DOCS_VERIFIED:\s*(true|false)\]/gi, '')
         .trim()
@@ -1235,23 +1354,27 @@ export async function saveCandidateVerificationDocs(
         termsAgreedAt: payload.termsAgreedAt,
         docCount: payload.documents.filter((d) => !!d.fileName).length,
         documents: payload.documents.map((d) => {
-          // If fileData is a giant Base64 string (>2000 chars), omit it from the DB notes column
-          // and keep the clean cloud URL so the DB update never fails due to size limits
-          const isLargeBase64 = d.fileData && d.fileData.startsWith('data:') && d.fileData.length > 2000
-          const safeData = isLargeBase64 ? (d.fileUrl && !d.fileUrl.startsWith('data:') ? d.fileUrl : undefined) : d.fileData
+          // Prefer cloud URL; if storage upload fell back to Base64 and it is moderately sized (<=250KB), retain it so cross-device preview still works
+          const isHugeBase64 = d.fileData && d.fileData.startsWith('data:') && d.fileData.length > 350000
+          const cloudUrl = d.fileUrl && !d.fileUrl.startsWith('data:') ? d.fileUrl : undefined
+          const safeData = cloudUrl || (!isHugeBase64 ? d.fileData : undefined)
 
           return {
             id: d.id,
             docType: d.docType,
             title: d.title,
+            description: d.description,
+            required: d.required,
             fileName: d.fileName,
             fileSize: d.fileSize,
             fileType: d.fileType,
-            fileData: safeData || d.fileUrl,
-            fileUrl: d.fileUrl,
+            fileData: safeData,
+            fileUrl: cloudUrl || safeData,
             uploadedAt: d.uploadedAt,
             status: d.status,
             adminNotes: d.adminNotes,
+            verifiedAt: d.verifiedAt,
+            verifiedBy: d.verifiedBy,
           }
         }),
       })}]`
@@ -1273,7 +1396,7 @@ export async function saveCandidateVerificationDocs(
       await supabase
         .from('candidates')
         .update(updateData)
-        .eq(isUuid ? 'id' : 'email', isUuid ? candidateId : (cand as any).email || email)
+        .eq('id', (cand as any).id)
 
       await supabase.from('audit_logs').insert({
         action: 'CANDIDATE_DOCS_SUBMITTED',
@@ -1533,8 +1656,7 @@ export async function clearAllCandidateDocuments(
 
     const { data: cand } = await query.maybeSingle()
     if (cand) {
-      const cleanNotes = (cand.notes || '')
-        .replace(/\[VERIFICATION_DOCS:\s*\{.*?\}\]/gs, '')
+      const cleanNotes = stripVerificationDocsBlocks(cand.notes || '')
         .replace(/\[OFFER_RELEASED:\s*(true|false)\]/gi, '')
         .replace(/\[DOCS_VERIFIED:\s*(true|false)\]/gi, '')
         .replace(/\[TERMS_ACCEPTED:\s*(true|false)\]/gi, '')

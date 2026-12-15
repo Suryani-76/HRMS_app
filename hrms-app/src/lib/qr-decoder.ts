@@ -80,32 +80,7 @@ const CODE128_PATTERNS = [
 // Code 128 Character Set B (ASCII 32..127)
 const CODE128_B = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
 
-function decodeCode128Scanline(pixels: Uint8Array): string | null {
-  // Convert grayscale to binary runs of black (1) and white (0)
-  const len = pixels.length
-  if (len < 60) return null
-
-  // Calculate local threshold
-  let sum = 0
-  for (let i = 0; i < len; i++) sum += pixels[i]
-  const threshold = sum / len
-
-  const runs: { color: number; length: number }[] = []
-  let currentColor = pixels[0] < threshold ? 1 : 0
-  let currentRun = 1
-
-  for (let i = 1; i < len; i++) {
-    const c = pixels[i] < threshold ? 1 : 0
-    if (c === currentColor) {
-      currentRun++
-    } else {
-      runs.push({ color: currentColor, length: currentRun })
-      currentColor = c
-      currentRun = 1
-    }
-  }
-  runs.push({ color: currentColor, length: currentRun })
-
+function decodeCode128BinaryRuns(runs: { color: number; length: number }[]): string | null {
   // Find start symbol: Start A (103 = 211412), Start B (104 = 211214), Start C (105 = 211232)
   for (let i = 0; i < runs.length - 8; i++) {
     if (runs[i].color !== 1) continue // Must start with a black bar
@@ -114,7 +89,7 @@ function decodeCode128Scanline(pixels: Uint8Array): string | null {
     const startRuns = runs.slice(i, i + 6)
     const totalW = startRuns.reduce((acc, r) => acc + r.length, 0)
     const unit = totalW / 11
-    if (unit < 1) continue
+    if (unit < 0.7) continue
 
     const patternStr = startRuns.map((r) => String(Math.max(1, Math.min(4, Math.round(r.length / unit))))).join('')
 
@@ -156,35 +131,127 @@ function decodeCode128Scanline(pixels: Uint8Array): string | null {
 
         // Map to characters
         if (symbolCode < 96) {
-          if (mode === 'B' || mode === 'A') {
+          if (mode === 'B') {
             decodedChars += CODE128_B[symbolCode] || ''
+          } else if (mode === 'A') {
+            decodedChars += symbolCode < 64 ? (CODE128_B[symbolCode] || '') : String.fromCharCode(symbolCode - 64)
           } else if (mode === 'C') {
             decodedChars += String(symbolCode).padStart(2, '0')
           }
         } else if (symbolCode === 100) {
           mode = 'B'
+        } else if (symbolCode === 101) {
+          mode = 'A'
         } else if (symbolCode === 99) {
           mode = 'C'
         }
       }
 
-      // Checksum validation
+      // Checksum validation (Mod 103) — last symbol before Stop is the checksum, not a character!
       if (symbols.length >= 3) {
         const checkValue = symbols[symbols.length - 1]
+        // Trim the trailing checksum symbol's character from decodedChars
+        const cleanDecoded =
+          symbols[symbols.length - 1] < 96
+            ? mode === 'C'
+              ? decodedChars.slice(0, -2)
+              : decodedChars.slice(0, -1)
+            : decodedChars
+
         let sum = symbols[0]
         for (let s = 1; s < symbols.length - 1; s++) {
           sum += symbols[s] * s
         }
-        if (sum % 103 === checkValue && decodedChars.length > 0) {
-          return decodedChars
+        if (sum % 103 === checkValue && cleanDecoded.length > 0) {
+          return cleanDecoded
         }
-        // If checksum was off by 1 module due to distortion but text is clean ASCII, return it
-        if (decodedChars.length >= 3 && /^[A-Za-z0-9-_|:\s.]+$/.test(decodedChars)) {
-          return decodedChars
+        // Fallback when checksum is slightly off due to screenshot scaling, if it clearly contains a valid asset/employee code
+        if (
+          cleanDecoded.length >= 4 &&
+          /(?:LP-(?:20\d\d-)?\d+|OKL-[A-Za-z0-9-]+|OKIN\d+)/i.test(cleanDecoded)
+        ) {
+          return cleanDecoded
         }
       }
     }
   }
+
+  return null
+}
+
+function pixelsToRunsFixed(pixels: Uint8Array, threshold: number): { color: number; length: number }[] {
+  const len = pixels.length
+  const runs: { color: number; length: number }[] = []
+  let currentColor = pixels[0] < threshold ? 1 : 0
+  let currentRun = 1
+  for (let i = 1; i < len; i++) {
+    const c = pixels[i] < threshold ? 1 : 0
+    if (c === currentColor) {
+      currentRun++
+    } else {
+      runs.push({ color: currentColor, length: currentRun })
+      currentColor = c
+      currentRun = 1
+    }
+  }
+  runs.push({ color: currentColor, length: currentRun })
+  return runs
+}
+
+function pixelsToRunsAdaptive(pixels: Uint8Array, radius = 24): { color: number; length: number }[] {
+  const len = pixels.length
+  const prefix = new Float64Array(len + 1)
+  for (let i = 0; i < len; i++) prefix[i + 1] = prefix[i] + pixels[i]
+
+  const getBit = (idx: number) => {
+    const lo = Math.max(0, idx - radius)
+    const hi = Math.min(len - 1, idx + radius)
+    const localMean = (prefix[hi + 1] - prefix[lo]) / (hi - lo + 1)
+    return pixels[idx] < localMean - 8 ? 1 : 0
+  }
+
+  const runs: { color: number; length: number }[] = []
+  let currentColor = getBit(0)
+  let currentRun = 1
+  for (let i = 1; i < len; i++) {
+    const c = getBit(i)
+    if (c === currentColor) {
+      currentRun++
+    } else {
+      runs.push({ color: currentColor, length: currentRun })
+      currentColor = c
+      currentRun = 1
+    }
+  }
+  runs.push({ color: currentColor, length: currentRun })
+  return runs
+}
+
+function decodeCode128Scanline(pixels: Uint8Array): string | null {
+  const len = pixels.length
+  if (len < 40) return null
+
+  let sum = 0
+  let minV = 255
+  let maxV = 0
+  for (let i = 0; i < len; i++) {
+    const v = pixels[i]
+    sum += v
+    if (v < minV) minV = v
+    if (v > maxV) maxV = v
+  }
+  if (maxV - minV < 25) return null
+
+  const meanThreshold = sum / len
+  const midThreshold = (minV + maxV) / 2
+
+  for (const thresh of [midThreshold, meanThreshold, 128, 160]) {
+    const res = decodeCode128BinaryRuns(pixelsToRunsFixed(pixels, thresh))
+    if (res) return res
+  }
+
+  const adaptiveRes = decodeCode128BinaryRuns(pixelsToRunsAdaptive(pixels, 28))
+  if (adaptiveRes) return adaptiveRes
 
   return null
 }
@@ -195,22 +262,43 @@ export function decodeCode128FromImage(canvas: HTMLCanvasElement): string | null
 
   const w = canvas.width
   const h = canvas.height
+  if (w < 40 || h < 10) return null
   const imgData = ctx.getImageData(0, 0, w, h)
   const data = imgData.data
 
-  // Scan multiple horizontal rows across the image
-  const scanRows = [0.15, 0.25, 0.35, 0.45, 0.5, 0.55, 0.65, 0.75, 0.85].map((pct) => Math.floor(h * pct))
+  // Scan 25 horizontal rows across the image (handles screenshots where barcode isn't vertically centered)
+  const pcts: number[] = []
+  for (let p = 0.08; p <= 0.92; p += 0.035) pcts.push(p)
+  const scanRows = Array.from(new Set(pcts.map((pct) => Math.min(h - 1, Math.max(0, Math.floor(h * pct))))))
 
   for (const y of scanRows) {
     const rowPixels = new Uint8Array(w)
     const rowOffset = y * w * 4
     for (let x = 0; x < w; x++) {
       const idx = rowOffset + x * 4
-      rowPixels[x] = Math.round(0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2])
+      const alpha = data[idx + 3]
+      // Composite transparent pixels over white background
+      const r = alpha < 255 ? Math.round((data[idx] * alpha + 255 * (255 - alpha)) / 255) : data[idx]
+      const g = alpha < 255 ? Math.round((data[idx + 1] * alpha + 255 * (255 - alpha)) / 255) : data[idx + 1]
+      const b = alpha < 255 ? Math.round((data[idx + 2] * alpha + 255 * (255 - alpha)) / 255) : data[idx + 2]
+      rowPixels[x] = Math.round(0.299 * r + 0.587 * g + 0.114 * b)
     }
 
     const decoded = decodeCode128Scanline(rowPixels)
     if (decoded) return decoded
+
+    // 2x linear upsampled scanline pass for dense/fractional-width (1.4px) barcodes
+    const upLen = w * 2
+    const upPixels = new Uint8Array(upLen)
+    for (let x = 0; x < w - 1; x++) {
+      upPixels[x * 2] = rowPixels[x]
+      upPixels[x * 2 + 1] = (rowPixels[x] + rowPixels[x + 1]) >> 1
+    }
+    upPixels[upLen - 2] = rowPixels[w - 1]
+    upPixels[upLen - 1] = rowPixels[w - 1]
+
+    const decodedUp = decodeCode128Scanline(upPixels)
+    if (decodedUp) return decodedUp
   }
 
   return null
@@ -817,7 +905,10 @@ export async function decodeBarcodeOrQrFromBlob(
     throw new Error('Failed to load image file: ' + err)
   }
 
-  // Step 2: Native BarcodeDetector (fast path if enabled)
+  const origW = img.naturalWidth || img.width
+  const origH = img.naturalHeight || img.height
+
+  // Step 2: Native BarcodeDetector (direct + white-padded canvas for tight screenshots lacking quiet zones)
   if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
     try {
       const detector = new (window as any).BarcodeDetector({
@@ -828,14 +919,56 @@ export async function decodeBarcodeOrQrFromBlob(
         URL.revokeObjectURL(objectUrl)
         return detected[0].rawValue
       }
+
+      if (origW > 0 && origH > 0 && origW <= 4000 && origH <= 4000) {
+        const pad = 40
+        const padCanvas = document.createElement('canvas')
+        padCanvas.width = origW + pad * 2
+        padCanvas.height = origH + pad * 2
+        const padCtx = padCanvas.getContext('2d')
+        if (padCtx) {
+          padCtx.fillStyle = '#ffffff'
+          padCtx.fillRect(0, 0, padCanvas.width, padCanvas.height)
+          padCtx.drawImage(img, pad, pad, origW, origH)
+          const padDetected = await detector.detect(padCanvas)
+          if (padDetected && padDetected.length > 0 && padDetected[0].rawValue) {
+            URL.revokeObjectURL(objectUrl)
+            return padDetected[0].rawValue
+          }
+        }
+      }
     } catch (e) {
       console.warn('[Decoder] Native BarcodeDetector error:', e)
     }
   }
 
-  // Draw onto offscreen canvas (scale down if >1400px to ensure quick processing)
-  let w = img.naturalWidth || img.width
-  let h = img.naturalHeight || img.height
+  // Step 2.5: Run 1D Code 128 decoder on full-resolution image BEFORE downscaling (prevents sub-pixel bar loss on wide barcodes)
+  if (origW > 0 && origH > 0 && origW <= 4500 && origH <= 4500) {
+    try {
+      const fullCanvas = document.createElement('canvas')
+      const pad = 32
+      fullCanvas.width = origW + pad * 2
+      fullCanvas.height = origH
+      const fullCtx = fullCanvas.getContext('2d', { willReadFrequently: true })
+      if (fullCtx) {
+        fullCtx.fillStyle = '#ffffff'
+        fullCtx.fillRect(0, 0, fullCanvas.width, fullCanvas.height)
+        fullCtx.drawImage(img, pad, 0, origW, origH)
+        const fullBarcodeText = decodeCode128FromImage(fullCanvas)
+        if (fullBarcodeText) {
+          URL.revokeObjectURL(objectUrl)
+          console.info('[Decoder] Successfully decoded 1D Code 128 at native resolution:', fullBarcodeText)
+          return fullBarcodeText
+        }
+      }
+    } catch (e) {
+      console.warn('[Decoder] Full-res Code 128 decoding warning:', e)
+    }
+  }
+
+  // Draw onto offscreen canvas (scale down if >1400px for 2D QR processing)
+  let w = origW
+  let h = origH
   const maxDim = 1200
   if (w > maxDim || h > maxDim) {
     const scale = maxDim / Math.max(w, h)

@@ -269,6 +269,17 @@ export function useCancelLeave() {
     onError: toastError,
   })
 }
+export function useDeleteLeaveRequest() {
+  const { invalidate, toastError } = useInvalidate()
+  return useMutation({
+    mutationFn: api.deleteLeaveRequest,
+    onSuccess: () => {
+      invalidate([queryKeys.leaveRequests, ['leaveBalances'], queryKeys.dashboardStats])
+      toast.success('Leave request deleted')
+    },
+    onError: toastError,
+  })
+}
 
 // ---- Payroll ----
 export function usePayrollProfiles() {
@@ -280,10 +291,13 @@ export function usePayroll(period?: string) {
 export function useGeneratePayroll() {
   const { invalidate, toastError } = useInvalidate()
   return useMutation({
-    mutationFn: (period: string) => api.generatePayroll(period),
+    mutationFn: (input: string | { period: string; employeeId?: string }) => {
+      if (typeof input === 'string') return api.generatePayroll(input)
+      return api.generatePayroll(input.period, input.employeeId)
+    },
     onSuccess: () => {
-      invalidate([queryKeys.payroll])
-      toast.success('Payroll generated')
+      invalidate([queryKeys.payroll, queryKeys.dashboardStats])
+      toast.success('Payroll generated successfully')
     },
     onError: toastError,
   })

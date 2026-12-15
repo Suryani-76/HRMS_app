@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useSearchParams, useParams, Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/features/auth/auth-context'
@@ -25,7 +25,6 @@ import {
   User,
   Mail,
   MapPin,
-  Barcode,
   CheckCircle2,
   Search,
   ArrowRight,
@@ -48,7 +47,7 @@ export default function AssetVerifyPage() {
   const [searchedCode, setSearchedCode] = useState(initialCode)
   const [loading, setLoading] = useState(false)
   const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null)
-  const [barcodeViewMode, setBarcodeViewMode] = useState<'qr' | '1d'>('qr')
+  const skipEffectCodeRef = useRef<string | null>(null)
 
   const [assetDetails, setAssetDetails] = useState<{
     laptopCode: string
@@ -92,31 +91,93 @@ export default function AssetVerifyPage() {
       let matchedEmp: Employee | null = null
 
       const parsedQr = parseStructuredAssetQrText(raw)
-      const qTarget = (parsedQr.laptopCode || parsedQr.employeeId || cleanCode || raw).trim()
+      const pipeParts = raw.includes('|') ? raw.split('|').map((s) => s.trim()).filter(Boolean) : []
+      const pipeEmpCode = pipeParts.find((p) => /^(?:OKL|OKIN)/i.test(p)) || ''
+      const pipeLpCode = pipeParts.find((p) => /^LP-/i.test(p)) || ''
+      const qTarget = (parsedQr.laptopCode || pipeLpCode || parsedQr.employeeId || pipeEmpCode || cleanCode || raw).trim()
       const q = raw.toLowerCase()
       const cleanQ = (cleanCode || '').toLowerCase()
       const targetSeq = extractExactCodeSequence(qTarget) ?? extractExactCodeSequence(raw)
 
-      if (allEmployees && allEmployees.length > 0) {
-        // Pass 1: Strict exact match (Laptop code, Employee ID, Email, or explicit QR fields)
-        matchedEmp = allEmployees.find((emp) => {
-          const lp = generateLaptopCode(emp.employee_code).toLowerCase()
-          const code = (emp.employee_code || '').toLowerCase()
-          const email = (emp.email || '').toLowerCase()
+      // Restrict regular employees to ONLY their own assigned asset QR code & details
+      // Check own-employee match FIRST so numeric sequence collisions (e.g. OKIN260146 vs OKL-GEN-2026-146) never deny own asset
+      if (!isManager) {
+        if (!employee) {
+          setAssetDetails(null)
+          setAccessDeniedMessage('Access Restricted: Only authorized HR/Admin personnel or the assigned employee can view asset QR details.')
+          setLoading(false)
+          return
+        }
 
-          if (
-            lp === q ||
-            code === q ||
-            email === q ||
-            (cleanQ && (lp === cleanQ || (code && code === cleanQ))) ||
-            (parsedQr.employeeId && code === parsedQr.employeeId.toLowerCase()) ||
-            (parsedQr.employeeEmail && email === parsedQr.employeeEmail.toLowerCase()) ||
-            (parsedQr.laptopCode && lp === parsedQr.laptopCode.toLowerCase())
-          ) {
-            return true
-          }
-          return false
-        }) || null
+        const ownNum = extractEmployeeNumber(employee.employee_code)
+        const ownLpLower = generateLaptopCode(employee.employee_code).toLowerCase()
+        const ownCodeLower = (employee.employee_code || '').toLowerCase()
+        const ownEmailLower = (employee.email || '').toLowerCase()
+        const querySeq = extractExactCodeSequence(cleanCode || raw) ?? targetSeq
+
+        const hasConflictingExplicitEmpCode =
+          (Boolean(pipeEmpCode) && Boolean(ownCodeLower) && pipeEmpCode.toLowerCase() !== ownCodeLower) ||
+          (Boolean(parsedQr.employeeId) && Boolean(ownCodeLower) && (parsedQr.employeeId?.toLowerCase() ?? '') !== ownCodeLower) ||
+          (Boolean(parsedQr.employeeEmail) && Boolean(ownEmailLower) && (parsedQr.employeeEmail?.toLowerCase() ?? '') !== ownEmailLower)
+
+        const isOwnQuery =
+          !hasConflictingExplicitEmpCode &&
+          (q === ownLpLower ||
+            cleanQ === ownLpLower ||
+            (ownCodeLower && (q === ownCodeLower || cleanQ === ownCodeLower || pipeEmpCode.toLowerCase() === ownCodeLower)) ||
+            (ownEmailLower && q === ownEmailLower) ||
+            (parsedQr.laptopCode && parsedQr.laptopCode.toLowerCase() === ownLpLower) ||
+            (parsedQr.employeeId && ownCodeLower && parsedQr.employeeId.toLowerCase() === ownCodeLower) ||
+            (parsedQr.employeeEmail && ownEmailLower && parsedQr.employeeEmail.toLowerCase() === ownEmailLower) ||
+            (querySeq !== null && querySeq === ownNum))
+
+        if (!isOwnQuery) {
+          setAssetDetails(null)
+          setAccessDeniedMessage('Access Restricted: You can only view your own assigned asset QR code and details. Access to other employees\' QR codes requires HR/Admin authorization.')
+          toast.error('Unauthorized: You can only view your own asset QR code.', { id: 'asset-verify-unauthorized' })
+          setLoading(false)
+          return
+        }
+
+        const ownFromDb =
+          allEmployees?.find(
+            (emp) =>
+              emp.id === employee.id ||
+              (ownCodeLower && (emp.employee_code || '').toLowerCase() === ownCodeLower) ||
+              (ownEmailLower && (emp.email || '').toLowerCase() === ownEmailLower)
+          ) || employee
+
+        matchedEmp = ownFromDb
+      } else if (allEmployees && allEmployees.length > 0) {
+        // Pass 0: Exact pipe-delimited Employee ID from 1D Barcode (e.g. LP-2026-146|OKL-GEN-2026-146)
+        if (pipeEmpCode) {
+          matchedEmp =
+            allEmployees.find((emp) => (emp.employee_code || '').toLowerCase() === pipeEmpCode.toLowerCase()) || null
+        }
+
+        // Pass 1: Strict exact match (Employee ID, Email, QR fields, or Laptop code)
+        if (!matchedEmp) {
+          matchedEmp = allEmployees.find((emp) => {
+            const lp = generateLaptopCode(emp.employee_code).toLowerCase()
+            const code = (emp.employee_code || '').toLowerCase()
+            const email = (emp.email || '').toLowerCase()
+
+            if (
+              code === q ||
+              email === q ||
+              (cleanQ && code && code === cleanQ) ||
+              (parsedQr.employeeId && code === parsedQr.employeeId.toLowerCase()) ||
+              (parsedQr.employeeEmail && email === parsedQr.employeeEmail.toLowerCase()) ||
+              lp === q ||
+              (cleanQ && lp === cleanQ) ||
+              (pipeLpCode && lp === pipeLpCode.toLowerCase()) ||
+              (parsedQr.laptopCode && lp === parsedQr.laptopCode.toLowerCase())
+            ) {
+              return true
+            }
+            return false
+          }) || null
+        }
 
         // Pass 2: Exact numeric sequence equality for complete asset/employee codes (never substring .endsWith)
         if (!matchedEmp && targetSeq !== null) {
@@ -133,44 +194,6 @@ export default function AssetVerifyPage() {
             return name === q || (parsedQr.employeeName && name === parsedQr.employeeName.toLowerCase())
           }) || null
         }
-      }
-
-      // Restrict regular employees to ONLY their own assigned asset QR code & details
-      if (!isManager) {
-        if (!employee) {
-          setAssetDetails(null)
-          setAccessDeniedMessage('Access Restricted: Only authorized HR/Admin personnel or the assigned employee can view asset QR details.')
-          setLoading(false)
-          return
-        }
-
-        const isOwnMatched = matchedEmp
-          ? matchedEmp.id === employee.id ||
-            (employee.employee_code && matchedEmp.employee_code?.toLowerCase() === employee.employee_code.toLowerCase()) ||
-            (employee.email && matchedEmp.email?.toLowerCase() === employee.email.toLowerCase())
-          : false
-
-        const ownNum = extractEmployeeNumber(employee.employee_code)
-        const queryNum = extractEmployeeNumber(raw)
-        const queryLower = raw.toLowerCase()
-        const ownLpLower = generateLaptopCode(employee.employee_code).toLowerCase()
-        const ownCodeLower = (employee.employee_code || '').toLowerCase()
-        const isOwnQuery =
-          queryLower === ownLpLower ||
-          (ownCodeLower && queryLower === ownCodeLower) ||
-          queryLower === (employee.email || '').toLowerCase() ||
-          queryNum === ownNum
-
-        if (matchedEmp ? !isOwnMatched : !isOwnQuery) {
-          setAssetDetails(null)
-          setAccessDeniedMessage('Access Restricted: You can only view your own assigned asset QR code and details. Access to other employees\' QR codes requires HR/Admin authorization.')
-          toast.error('Unauthorized: You can only view your own asset QR code.')
-          setLoading(false)
-          return
-        }
-
-        // Force matchedEmp to own employee record so non-managers never see foreign data
-        matchedEmp = employee
       }
 
       // If matched an actual employee in DB
@@ -263,6 +286,10 @@ export default function AssetVerifyPage() {
 
   useEffect(() => {
     if (authLoading) return
+    if (initialCode && skipEffectCodeRef.current === initialCode) {
+      skipEffectCodeRef.current = null
+      return
+    }
     if (!isManager && !hasExplicitCode && myLaptopCode) {
       setInputCode(myLaptopCode)
       lookupAsset(myLaptopCode)
@@ -278,9 +305,11 @@ export default function AssetVerifyPage() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (inputCode.trim()) {
-      setSearchParams({ code: inputCode.trim() })
-      lookupAsset(inputCode.trim())
+    const trimmed = inputCode.trim()
+    if (trimmed) {
+      skipEffectCodeRef.current = trimmed
+      setSearchParams({ code: trimmed })
+      lookupAsset(trimmed)
     }
   }
 
@@ -290,16 +319,18 @@ export default function AssetVerifyPage() {
     if (!file) return
     e.target.value = ''
 
-    const toastId = toast.loading('Analyzing image for QR code or barcode...')
+    const toastId = toast.loading('Analyzing image for QR code...')
     try {
       const detected = await decodeBarcodeOrQrFromBlob(file)
       if (detected && detected.trim()) {
         toast.dismiss(toastId)
         const assetCode = extractAssetCodeFromText(detected)
-        setInputCode(assetCode || detected.trim())
-        setSearchParams({ code: assetCode || detected.trim() })
-        lookupAsset(detected.trim())
-        toast.success(`Decoded: ${assetCode || detected.trim()}`)
+        const paramCode = assetCode || detected.trim()
+        setInputCode(paramCode)
+        skipEffectCodeRef.current = paramCode
+        setSearchParams({ code: paramCode })
+        await lookupAsset(detected.trim())
+        toast.success(`Decoded: ${paramCode}`, { id: 'asset-verify-decoded' })
         return
       }
     } catch (err: any) {
@@ -307,7 +338,9 @@ export default function AssetVerifyPage() {
     }
 
     toast.dismiss(toastId)
-    toast.error('Could not detect a QR code or barcode in this image. Please ensure the code is clear or type manually.')
+    toast.error('Could not detect a QR code in this image. Please ensure the code is clear or type manually.', {
+      id: 'asset-verify-decode-failed',
+    })
   }
 
   // Print asset sticker
@@ -320,11 +353,11 @@ export default function AssetVerifyPage() {
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Laptop Barcode Sticker - ${assetDetails.laptopCode}</title>
+        <title>Laptop QR Code Sticker - ${assetDetails.laptopCode}</title>
         <style>
           body { font-family: -apple-system, sans-serif; padding: 20px; text-align: center; }
           .sticker { width: 380px; margin: 0 auto; padding: 24px; border: 2px dashed #000; border-radius: 12px; }
-          .barcode-img { height: 70px; margin: 10px 0; }
+          .qr-img { width: 170px; height: 170px; margin: 12px auto; display: block; }
           .row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; border-bottom: 1px solid #f1f5f9; }
           .label { color: #64748b; font-weight: 600; }
           .val { font-weight: bold; color: #0f172a; }
@@ -333,7 +366,7 @@ export default function AssetVerifyPage() {
       <body>
         <div class="sticker">
           <div style="font-weight: 900; color: #4f46e5; text-transform: uppercase;">OKLUT INC. IT ASSET TAG</div>
-          <img class="barcode-img" src="${assetDetails.barcodeUrl}" />
+          <img class="qr-img" src="${assetDetails.qrCodeUrl}" alt="QR Code for ${assetDetails.laptopCode}" />
           <div class="row"><span class="label">Laptop Code:</span><span class="val">${assetDetails.laptopCode}</span></div>
           <div class="row"><span class="label">Employee ID:</span><span class="val">${assetDetails.employeeId}</span></div>
           <div class="row"><span class="label">Employee Name:</span><span class="val">${assetDetails.employeeName}</span></div>
@@ -355,7 +388,7 @@ export default function AssetVerifyPage() {
         <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-              <Barcode className="h-5 w-5" />
+              <QrCode className="h-5 w-5" />
             </div>
             <div>
               <h1 className="text-base font-bold text-slate-900 leading-tight">Oklut IT Asset Verification</h1>
@@ -394,7 +427,7 @@ export default function AssetVerifyPage() {
               </Button>
               <label
                 className="cursor-pointer inline-flex items-center justify-center text-xs h-11 px-3.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 bg-white shadow-xs"
-                title="Upload QR Code or Barcode image"
+                title="Upload QR Code image"
               >
                 <Upload className="h-4 w-4 text-indigo-600" />
                 <input
@@ -419,6 +452,7 @@ export default function AssetVerifyPage() {
                     type="button"
                     onClick={() => {
                       setInputCode(chip)
+                      skipEffectCodeRef.current = chip
                       setSearchParams({ code: chip })
                       lookupAsset(chip)
                     }}
@@ -477,85 +511,45 @@ export default function AssetVerifyPage() {
 
             {/* Content Details */}
             <CardContent className="p-6 space-y-6">
-              {/* Centered Barcode / QR Graphic for Phone / Google Lens Scanning */}
+              {/* Centered QR Graphic for Phone / Google Lens Scanning */}
               <div className="rounded-2xl border-2 border-indigo-200/90 bg-slate-50/90 p-4 sm:p-5 text-center space-y-3 shadow-inner">
-                {/* Mode Selector */}
-                <div className="flex items-center justify-center gap-1 bg-white p-1 rounded-xl border border-slate-200 max-w-xs mx-auto shadow-xs">
-                  <button
-                    type="button"
-                    onClick={() => setBarcodeViewMode('qr')}
-                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      barcodeViewMode === 'qr'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <QrCode className="h-3.5 w-3.5" /> Scannable QR Code
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBarcodeViewMode('1d')}
-                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      barcodeViewMode === '1d'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Barcode className="h-3.5 w-3.5" /> 1D Barcode
-                  </button>
+                <div className="inline-flex items-center justify-center gap-1.5 bg-indigo-600 text-white py-1.5 px-4 rounded-xl text-xs font-bold shadow-xs">
+                  <QrCode className="h-3.5 w-3.5" /> Scannable QR Code
                 </div>
 
-                {barcodeViewMode === 'qr' ? (
-                  <div className="space-y-3">
-                    <div className="bg-white p-3.5 rounded-2xl border-2 border-indigo-200/80 inline-block shadow-md">
-                      {assetDetails.qrCodeUrl ? (
-                        <img
-                          src={assetDetails.qrCodeUrl}
-                          alt="Full Asset Details QR Code"
-                          className="h-48 w-48 object-contain mx-auto"
-                        />
-                      ) : (
-                        <div className="h-48 w-48 flex items-center justify-center text-xs text-slate-400">
-                          Generating QR Code...
-                        </div>
-                      )}
-                    </div>
-                    <div className="space-y-1">
-                      <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold px-3 py-1 shadow-xs">
-                        📱 Point Phone Camera or Google Lens Here
-                      </Badge>
-                      <p className="text-[11px] text-slate-600 font-semibold">
-                        Scanning reveals: <strong>Laptop ID, Employee Name, Employee ID, Email &amp; Seating Number</strong>
-                      </p>
-                    </div>
-
-                    {/* Pre-formatted encoded contents preview */}
-                    <div className="rounded-xl bg-slate-900 text-slate-100 p-3 font-mono text-[11px] leading-relaxed text-left border border-slate-800 shadow-sm max-w-sm mx-auto">
-                      <div className="text-emerald-400 font-bold text-[10px] mb-1 flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Scanned Output Preview:
-                      </div>
-                      <pre className="whitespace-pre-wrap font-mono text-[10.5px] leading-snug text-slate-200">
-                        {assetDetails.fullDetailsText}
-                      </pre>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="bg-white p-4 rounded-xl border border-slate-200 inline-block shadow-sm max-w-full overflow-x-auto">
+                <div className="space-y-3">
+                  <div className="bg-white p-3.5 rounded-2xl border-2 border-indigo-200/80 inline-block shadow-md">
+                    {assetDetails.qrCodeUrl ? (
                       <img
-                        src={assetDetails.barcodeUrl}
-                        alt={assetDetails.laptopCode}
-                        className="mx-auto h-20 max-w-full object-contain"
+                        src={assetDetails.qrCodeUrl}
+                        alt="Full Asset Details QR Code"
+                        className="h-48 w-48 object-contain mx-auto"
                       />
-                      <div className="font-mono text-[11px] font-bold text-slate-800 tracking-wider mt-1">
-                        {assetDetails.laptopCode} · {assetDetails.employeeName}
+                    ) : (
+                      <div className="h-48 w-48 flex items-center justify-center text-xs text-slate-400">
+                        Generating QR Code...
                       </div>
-                    </div>
-                    <p className="text-[11px] text-slate-600 font-medium">
-                      Code 128 Asset Barcode encoded with all employee &amp; seating details
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold px-3 py-1 shadow-xs">
+                      📱 Point Phone Camera or Google Lens Here
+                    </Badge>
+                    <p className="text-[11px] text-slate-600 font-semibold">
+                      Scanning reveals: <strong>Laptop ID, Employee Name, Employee ID, Email &amp; Seating Number</strong>
                     </p>
                   </div>
-                )}
+
+                  {/* Pre-formatted encoded contents preview */}
+                  <div className="rounded-xl bg-slate-900 text-slate-100 p-3 font-mono text-[11px] leading-relaxed text-left border border-slate-800 shadow-sm max-w-sm mx-auto">
+                    <div className="text-emerald-400 font-bold text-[10px] mb-1 flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3" /> Scanned Output Preview:
+                    </div>
+                    <pre className="whitespace-pre-wrap font-mono text-[10.5px] leading-snug text-slate-200">
+                      {assetDetails.fullDetailsText}
+                    </pre>
+                  </div>
+                </div>
               </div>
 
               {/* All Requested Details Grid */}

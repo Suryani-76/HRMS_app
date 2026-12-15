@@ -143,8 +143,14 @@ export async function fetchPayroll(period?: string) {
   return rows
 }
 
-export async function generatePayroll(period: string) {
-  const profiles = await fetchPayrollProfiles()
+export async function generatePayroll(period: string, targetEmployeeId?: string) {
+  const allProfiles = await fetchPayrollProfiles()
+  const profiles = targetEmployeeId
+    ? allProfiles.filter((p) => p.employee_id === targetEmployeeId)
+    : allProfiles
+  if (profiles.length === 0) {
+    throw new Error('No payroll profile found to generate payroll.')
+  }
   const [y, m] = period.split('-').map(Number)
   const lastDay = new Date(y, m, 0).getDate()
   const periodStart = `${period}-01`
@@ -229,8 +235,40 @@ export async function generatePayroll(period: string) {
   const { data, error } = await supabase
     .from('payroll')
     .upsert(rows, { onConflict: 'employee_id,pay_period' })
-    .select('*, employee:employees(*, department:departments!department_id(name), designation:designations(name))')
-  if (error) throw error
+    .select('*')
+
+  if (error) {
+    // Fallback if composite unique constraint differs: update existing or insert per employee
+    const savedRows: Payroll[] = []
+    for (const row of rows) {
+      const { data: existing } = await supabase
+        .from('payroll')
+        .select('id')
+        .eq('employee_id', row.employee_id)
+        .eq('pay_period', row.pay_period)
+        .maybeSingle()
+
+      if (existing?.id) {
+        const { data: upd, error: updErr } = await supabase
+          .from('payroll')
+          .update(row)
+          .eq('id', existing.id)
+          .select('*')
+          .single()
+        if (updErr) throw updErr
+        if (upd) savedRows.push(upd as Payroll)
+      } else {
+        const { data: ins, error: insErr } = await supabase
+          .from('payroll')
+          .insert(row)
+          .select('*')
+          .single()
+        if (insErr) throw insErr
+        if (ins) savedRows.push(ins as Payroll)
+      }
+    }
+    return savedRows
+  }
   return (data ?? []) as Payroll[]
 }
 

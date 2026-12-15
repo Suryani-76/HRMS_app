@@ -72,6 +72,7 @@ export default function InsuranceEnrollmentPage() {
   // Employee View State
   const [enrollment, setEnrollment] = useState<InsuranceEnrollment | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [noChangesDialogOpen, setNoChangesDialogOpen] = useState(false)
 
   // Form State - Nominee 1 (Primary)
   const [nomineeName, setNomineeName] = useState('')
@@ -406,10 +407,76 @@ export default function InsuranceEnrollmentPage() {
     }
   }
 
+  const hasEnrollmentFormChanged = useMemo(() => {
+    if (!enrollment) return true
+    const norm = (v?: string | null) => (v || '').trim()
+    const share1 = Number(nomineeShare) || 0
+    const share2 = hasNominee2 ? Number(nominee2Share) || 0 : 0
+    const savedCur = norm(enrollment.current_address || enrollment.residential_address)
+    const savedPerm = norm(enrollment.permanent_address)
+    const formCur = norm(currentAddress)
+    const formPerm = norm(sameAsCurrent ? currentAddress : permanentAddress)
+    const cleanAcc = bankAccount.replace(/\D/g, '').slice(0, 18)
+    const cleanIfsc = bankIfsc.toUpperCase().trim().slice(0, 11)
+    const savedIfsc = (enrollment.bank_ifsc || enrollment.ifsc_code || '').toUpperCase().trim()
+
+    return (
+      norm(nomineeName) !== norm(enrollment.nominee_name) ||
+      norm(nomineeRelation) !== norm(enrollment.nominee_relation) ||
+      norm(nomineeDob) !== norm(enrollment.nominee_dob) ||
+      share1 !== (Number(enrollment.nominee_share) || 0) ||
+      norm(hasNominee2 ? nominee2Name : '') !== norm(enrollment.nominee2_name) ||
+      norm(hasNominee2 ? nominee2Relation : '') !== norm(enrollment.nominee2_relation) ||
+      norm(hasNominee2 ? nominee2Dob : '') !== norm(enrollment.nominee2_dob) ||
+      share2 !== (Number(enrollment.nominee2_share) || 0) ||
+      norm(emergencyName) !== norm(enrollment.emergency_contact_name) ||
+      norm(emergencyPhone) !== norm(enrollment.emergency_contact_phone) ||
+      norm(emergencyRelation) !== norm(enrollment.emergency_contact_relation) ||
+      formCur !== savedCur ||
+      formPerm !== savedPerm ||
+      norm(existingInsurance) !== norm(enrollment.existing_insurance_details) ||
+      cleanAcc !== (enrollment.bank_account || '').replace(/\D/g, '') ||
+      cleanIfsc !== savedIfsc ||
+      norm(signature) !== norm(enrollment.declaration_signature)
+    )
+  }, [
+    enrollment,
+    nomineeName,
+    nomineeRelation,
+    nomineeDob,
+    nomineeShare,
+    hasNominee2,
+    nominee2Name,
+    nominee2Relation,
+    nominee2Dob,
+    nominee2Share,
+    emergencyName,
+    emergencyPhone,
+    emergencyRelation,
+    currentAddress,
+    permanentAddress,
+    sameAsCurrent,
+    existingInsurance,
+    bankAccount,
+    bankIfsc,
+    signature,
+  ])
+
   // Employee Form Submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!employee) return
+
+    const existingStatus = (enrollment?.status || '').toLowerCase()
+    if (enrollment && !hasEnrollmentFormChanged && (existingStatus === 'approved' || existingStatus === 'pending')) {
+      setNoChangesDialogOpen(true)
+      toast.info(
+        existingStatus === 'approved'
+          ? 'Your insurance enrollment is already approved by HR and no changes were made.'
+          : 'These insurance details are already submitted and pending HR approval.'
+      )
+      return
+    }
 
     if (!agreed) {
       toast.error('Please accept the declaration terms by checking the box.')
@@ -1559,6 +1626,30 @@ export default function InsuranceEnrollmentPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Unchanged Resubmission Guard Popup */}
+      <Dialog open={noChangesDialogOpen} onOpenChange={setNoChangesDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+              {(enrollment?.status || '').toLowerCase() === 'approved'
+                ? 'Insurance Details Already Approved'
+                : 'Insurance Details Already Submitted'}
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed pt-1">
+              {(enrollment?.status || '').toLowerCase() === 'approved'
+                ? 'Your insurance enrollment and nominee details have already been approved by HR, and no changes were made to the form. Update any field first only if you need to request a modification.'
+                : 'Your insurance details are already submitted and awaiting HR review with no changes detected.'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" onClick={() => setNoChangesDialogOpen(false)}>
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

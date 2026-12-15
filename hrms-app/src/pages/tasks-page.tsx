@@ -215,14 +215,18 @@ function TaskCard({
   projects,
   employees,
   canUpdateStatus,
+  canDelete,
   onStatusChange,
+  onDelete,
 }: {
   task: Task
   deptName: string
   projects?: Project[]
   employees?: Employee[]
   canUpdateStatus: boolean
+  canDelete?: boolean
   onStatusChange: (id: string, status: string) => void
+  onDelete?: (id: string) => void
 }) {
   const overdue = task.due_date && task.due_date < new Date().toISOString().slice(0, 10) && task.status !== 'completed'
 
@@ -250,79 +254,130 @@ function TaskCard({
   }, [task, employees])
 
   return (
-    <Card className={cn('h-fit shadow-xs hover:shadow-md transition-shadow', task.status === 'completed' && 'opacity-60')}>
-      <CardContent className="space-y-2 p-4">
+    <Card className={cn('group h-fit shadow-xs hover:shadow-md transition-shadow', task.status === 'completed' && 'opacity-65')}>
+      <CardContent className="space-y-2.5 p-3.5">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className={cn('text-sm font-medium', task.status === 'completed' && 'line-through')}>{task.title}</p>
-            <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-              <CalendarDays className="h-3 w-3" />
-              {task.due_date ? formatDate(task.due_date) : 'No due date'}
-              {overdue && <Badge variant="destructive" className="ml-1">Overdue</Badge>}
+          <div className="min-w-0 flex-1">
+            <p className={cn('text-sm font-semibold leading-snug break-words', task.status === 'completed' && 'line-through')}>
+              {task.title}
+            </p>
+            <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              <CalendarDays className="h-3 w-3 shrink-0" />
+              <span>{task.due_date ? formatDate(task.due_date) : 'No due date'}</span>
+              {overdue && <Badge variant="destructive" className="ml-0.5 text-[10px] px-1.5 py-0">Overdue</Badge>}
             </p>
           </div>
-          <Badge variant={priorityVariant(task.priority)} className="capitalize">{task.priority ?? 'normal'}</Badge>
-        </div>
-        {task.description && <p className="line-clamp-2 text-xs text-muted-foreground">{task.description}</p>}
-        
-        <div className="flex flex-col gap-1 border-t pt-2 text-xs text-muted-foreground">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 flex-wrap">
-              {leadEmp ? (
-                <>
-                  <Star className="h-3 w-3 fill-amber-500 text-amber-500 shrink-0" />
-                  <strong className="text-foreground">{leadEmp.first_name} {leadEmp.last_name}</strong>
-                  {leadEmp.employee_code && (
-                    <span className="font-mono text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1 py-0.2 rounded">
-                      {leadEmp.employee_code}
-                    </span>
-                  )}
-                </>
-              ) : (
-                <strong className="text-foreground">Unassigned</strong>
-              )}
-            </span>
-            <div className="flex items-center gap-1">
-              <Badge variant="outline" className="text-[10px] h-5 bg-indigo-50 border-indigo-200 text-indigo-700 font-medium">
-                <FolderKanban className="h-2.5 w-2.5 mr-1" />
-                {projectCode}
-              </Badge>
-              <Badge variant="outline" className="text-[10px] h-5 bg-slate-50 border-slate-200 text-slate-700 font-normal">
-                <Building2 className="h-2.5 w-2.5 mr-1 text-slate-400" />
-                {deptName}
-              </Badge>
-            </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <Badge variant={priorityVariant(task.priority)} className="capitalize shrink-0">
+              {task.priority ?? 'normal'}
+            </Badge>
+            {canDelete && onDelete && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
+                onClick={() => onDelete(task.id)}
+                title="Delete task"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
+        </div>
+
+        {task.description && (
+          <p className="line-clamp-2 break-words text-xs text-muted-foreground leading-relaxed">{task.description}</p>
+        )}
+
+        <div className="flex flex-col gap-1.5 border-t pt-2.5 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {leadEmp ? (
+              <>
+                <Star className="h-3 w-3 fill-amber-500 text-amber-500 shrink-0" />
+                <strong className="text-foreground truncate">
+                  {leadEmp.first_name} {leadEmp.last_name}
+                </strong>
+                {leadEmp.employee_code && (
+                  <span className="font-mono text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
+                    {leadEmp.employee_code}
+                  </span>
+                )}
+              </>
+            ) : (
+              <strong className="text-foreground">Unassigned</strong>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              variant="outline"
+              className="text-[10px] py-0.5 px-2 bg-indigo-50 border-indigo-200 text-indigo-700 font-medium whitespace-nowrap shrink-0"
+            >
+              <FolderKanban className="h-2.5 w-2.5 mr-1 shrink-0" />
+              {projectCode}
+            </Badge>
+            <Badge
+              variant="outline"
+              className="text-[10px] py-0.5 px-2 bg-slate-50 border-slate-200 text-slate-700 font-normal whitespace-nowrap max-w-full truncate"
+            >
+              <Building2 className="h-2.5 w-2.5 mr-1 text-slate-400 shrink-0" />
+              <span className="truncate">{deptName}</span>
+            </Badge>
+          </div>
+
           {memberEmps.length > 0 && (
-            <div className="flex items-center gap-1 text-[11px] text-muted-foreground pt-0.5">
+            <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground pt-0.5 min-w-0">
               <Users className="h-3 w-3 text-indigo-500 shrink-0" />
-              <span className="font-medium text-indigo-700 dark:text-indigo-300">
-                {memberEmps.length} Team Members:
+              <span className="font-medium text-indigo-700 dark:text-indigo-300 shrink-0">
+                {memberEmps.length} {memberEmps.length === 1 ? 'Member:' : 'Members:'}
               </span>
-              <span className="text-foreground truncate max-w-[190px]">
-                {memberEmps.map((m) => `${m.first_name} ${m.last_name[0]}.`).join(', ')}
+              <span className="text-foreground truncate min-w-0 flex-1">
+                {memberEmps.map((m) => `${m.first_name} ${m.last_name?.[0] ? `${m.last_name[0]}.` : ''}`).join(', ')}
               </span>
             </div>
           )}
-          {(task as any).assigner && (
-            <span>Created by: {(task as any).assigner.first_name} {(task as any).assigner.last_name}</span>
-          )}
-          <span className="text-[10px] text-muted-foreground">{timeAgo(task.created_at)}</span>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] text-muted-foreground">
+            {(task as any).assigner ? (
+              <span className="truncate">
+                By {(task as any).assigner.first_name} {(task as any).assigner.last_name}
+              </span>
+            ) : (
+              <span />
+            )}
+            <span className="shrink-0">{timeAgo(task.created_at)}</span>
+          </div>
         </div>
+
         {canUpdateStatus && (
-          <div className="flex gap-1.5 pt-1">
+          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t">
             {task.status !== 'todo' && (
-              <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'todo')}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 w-full text-xs whitespace-nowrap"
+                onClick={() => onStatusChange(task.id, 'todo')}
+              >
                 To Do
               </Button>
             )}
             {task.status !== 'in_progress' && (
-              <Button size="sm" variant="outline" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'in_progress')}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 w-full text-xs whitespace-nowrap"
+                onClick={() => onStatusChange(task.id, 'in_progress')}
+              >
                 In Progress
               </Button>
             )}
             {task.status !== 'completed' && (
-              <Button size="sm" variant="success" className="h-7 flex-1 text-xs" onClick={() => onStatusChange(task.id, 'completed')}>
+              <Button
+                size="sm"
+                variant="success"
+                className="h-7 w-full text-xs whitespace-nowrap"
+                onClick={() => onStatusChange(task.id, 'completed')}
+              >
                 Done
               </Button>
             )}
@@ -392,6 +447,55 @@ export default function TasksPage() {
     return tasks.filter((t) => isTaskParticipant(t))
   }, [tasks, isManager, employee?.id])
 
+  // Unified sector options shared 1:1 between the top-right Sector dropdown and the All Sectors chips bar
+  const sectorOptions = useMemo(() => {
+    const options: { value: string; label: string; nameLower: string; count: number }[] = departments.map((d) => {
+      const label = d.name.trim()
+      const nameLower = label.toLowerCase()
+      const count = visibleTasks.filter(
+        (t) =>
+          t.department_id === d.id ||
+          getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === nameLower
+      ).length
+      return { value: d.id, label, nameLower, count }
+    })
+
+    const knownNames = new Set(options.map((o) => o.nameLower))
+
+    if (!knownNames.has('general')) {
+      const generalCount = visibleTasks.filter(
+        (t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === 'general'
+      ).length
+      options.push({
+        value: '__general__',
+        label: 'General',
+        nameLower: 'general',
+        count: generalCount,
+      })
+      knownNames.add('general')
+    }
+
+    for (const t of visibleTasks) {
+      const resolved = getTaskDepartment(t, allEmployeesSafe, departments).trim()
+      if (!resolved) continue
+      const lower = resolved.toLowerCase()
+      if (!knownNames.has(lower)) {
+        const count = visibleTasks.filter(
+          (vt) => getTaskDepartment(vt, allEmployeesSafe, departments).trim().toLowerCase() === lower
+        ).length
+        options.push({
+          value: `__sector__:${lower}`,
+          label: resolved,
+          nameLower: lower,
+          count,
+        })
+        knownNames.add(lower)
+      }
+    }
+
+    return options
+  }, [departments, visibleTasks, allEmployeesSafe])
+
   // Filter tasks based on assignment tab & department sector
   const filteredTasks = useMemo(() => {
     return visibleTasks.filter((t) => {
@@ -407,6 +511,9 @@ export default function TasksPage() {
         const deptName = getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase()
         if (selectedDept === '__general__') {
           if (deptName !== 'general') return false
+        } else if (selectedDept.startsWith('__sector__:')) {
+          const targetSector = selectedDept.slice('__sector__:'.length)
+          if (deptName !== targetSector) return false
         } else {
           const selectedDeptObj = departments.find((d) => d.id === selectedDept)
           if (selectedDeptObj && t.department_id !== selectedDeptObj.id && deptName !== selectedDeptObj.name.trim().toLowerCase()) {
@@ -567,6 +674,11 @@ export default function TasksPage() {
 
   const deptMatchedEmployees = useMemo(() => {
     if (taskDeptId === 'all') return []
+    if (taskDeptId === '__general__') {
+      return allEmployeesSafe.filter(
+        (e) => !e.department_id || (e.department?.name || '').trim().toLowerCase() === 'general'
+      )
+    }
     return allEmployeesSafe.filter(
       (e) => e.department_id === taskDeptId || e.department?.id === taskDeptId
     )
@@ -594,9 +706,9 @@ export default function TasksPage() {
   }, [taskProjectId, projects, matchedProjectSuggestion])
 
   const columns: { key: string; label: string; color: string }[] = [
-    { key: 'todo', label: 'To Do', color: 'bg-muted' },
-    { key: 'in_progress', label: 'In Progress', color: 'bg-warning/15' },
-    { key: 'completed', label: 'Completed', color: 'bg-success/15' },
+    { key: 'todo', label: 'To Do', color: 'bg-slate-400' },
+    { key: 'in_progress', label: 'In Progress', color: 'bg-amber-500' },
+    { key: 'completed', label: 'Completed', color: 'bg-emerald-500' },
   ]
 
   const submit = async (e: React.FormEvent) => {
@@ -612,7 +724,10 @@ export default function TasksPage() {
     }
 
     try {
-      const selectedDeptObj = taskDeptId !== 'all' ? departments.find((d) => d.id === taskDeptId) : undefined
+      const selectedDeptObj =
+        taskDeptId !== 'all' && taskDeptId !== '__general__'
+          ? departments.find((d) => d.id === taskDeptId)
+          : undefined
       await create.mutateAsync({
         title: title.trim(),
         description: description?.trim() || undefined,
@@ -621,8 +736,8 @@ export default function TasksPage() {
         member_ids: memberIds,
         project_id: taskProjectId !== 'none' ? taskProjectId : (matchedProjectSuggestion?.id || undefined),
         project_code: nextProjectCodePreview,
-        department_id: taskDeptId !== 'all' ? taskDeptId : undefined,
-        department_sector: selectedDeptObj?.name.trim() || undefined,
+        department_id: taskDeptId !== 'all' && taskDeptId !== '__general__' ? taskDeptId : undefined,
+        department_sector: taskDeptId === '__general__' ? 'General' : (selectedDeptObj?.name.trim() || undefined),
         due_date: dueDate || undefined,
         priority,
       } as any)
@@ -732,21 +847,18 @@ export default function TasksPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Departments ({visibleTasks.length})</SelectItem>
-                {departments.map((d) => {
-                  const deptCount = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()).length
-                  return (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name.trim()} ({deptCount})
-                    </SelectItem>
-                  )
-                })}
+                {sectorOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label} ({opt.count})
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
         </div>
 
         {/* Quick Department Sector Chips */}
-        {departments.length > 0 && (
+        {sectorOptions.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
             <button
               onClick={() => setSelectedDept('all')}
@@ -759,13 +871,12 @@ export default function TasksPage() {
             >
               All Sectors ({visibleTasks.length})
             </button>
-            {departments.map((d) => {
-              const isSelected = selectedDept === d.id
-              const count = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === d.name.trim().toLowerCase()).length
+            {sectorOptions.map((opt) => {
+              const isSelected = selectedDept === opt.value
               return (
                 <button
-                  key={d.id}
-                  onClick={() => setSelectedDept(isSelected ? 'all' : d.id)}
+                  key={opt.value}
+                  onClick={() => setSelectedDept(isSelected ? 'all' : opt.value)}
                   className={cn(
                     'px-3 py-1 rounded-full font-medium transition-all border text-xs shrink-0 flex items-center gap-1.5 cursor-pointer',
                     isSelected
@@ -773,35 +884,13 @@ export default function TasksPage() {
                       : 'bg-background hover:bg-muted text-muted-foreground border-border'
                   )}
                 >
-                  <span>{d.name.trim()}</span>
+                  <span>{opt.label}</span>
                   <span className={cn('text-[10px] px-1.5 py-0.2 rounded-full font-bold', isSelected ? 'bg-indigo-800 text-white' : 'bg-muted text-foreground')}>
-                    {count}
+                    {opt.count}
                   </span>
                 </button>
               )
             })}
-            {(() => {
-              const hasGeneralDept = departments.some((d) => d.name.trim().toLowerCase() === 'general')
-              const generalCount = visibleTasks.filter((t) => getTaskDepartment(t, allEmployeesSafe, departments).trim().toLowerCase() === 'general').length
-              if (hasGeneralDept || generalCount === 0) return null
-              const isSelected = selectedDept === '__general__'
-              return (
-                <button
-                  onClick={() => setSelectedDept(isSelected ? 'all' : '__general__')}
-                  className={cn(
-                    'px-3 py-1 rounded-full font-medium transition-all border text-xs shrink-0 flex items-center gap-1.5 cursor-pointer',
-                    isSelected
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                      : 'bg-background hover:bg-muted text-muted-foreground border-border'
-                  )}
-                >
-                  <span>General</span>
-                  <span className={cn('text-[10px] px-1.5 py-0.2 rounded-full font-bold', isSelected ? 'bg-indigo-800 text-white' : 'bg-muted text-foreground')}>
-                    {generalCount}
-                  </span>
-                </button>
-              )
-            })()}
           </div>
         )}
       </div>
@@ -995,7 +1084,7 @@ export default function TasksPage() {
         </div>
       ) : (
         /* Kanban Board View */
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-3 items-start">
           {columns.map((col) => {
             const colTasks = filteredTasks
               .filter((t) => {
@@ -1007,38 +1096,35 @@ export default function TasksPage() {
               })
               .sort((a, b) => (PRIORITY_ORDER[a.priority ?? 'normal'] ?? 3) - (PRIORITY_ORDER[b.priority ?? 'normal'] ?? 3))
             return (
-              <div key={col.key} className="rounded-xl border bg-card p-3 shadow-xs">
-                <div className="mb-3 flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <span className={cn('h-2.5 w-2.5 rounded-full', col.color)} />
-                    <span className="text-sm font-medium">{col.label}</span>
+              <div key={col.key} className="min-w-0 flex flex-col rounded-xl border bg-card p-3.5 shadow-xs">
+                <div className="mb-3 flex items-center justify-between border-b pb-2.5 px-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={cn('h-2.5 w-2.5 rounded-full shrink-0', col.color)} />
+                    <span className="text-sm font-semibold tracking-tight truncate">{col.label}</span>
                   </div>
-                  <Badge variant="secondary">{colTasks.length}</Badge>
+                  <Badge variant="secondary" className="shrink-0">{colTasks.length}</Badge>
                 </div>
-                <div className="space-y-2">
-                  {colTasks.map((t) => (
-                    <div key={t.id} className="relative">
+                {colTasks.length === 0 ? (
+                  <div className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
+                    No tasks in {col.label.toLowerCase()}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {colTasks.map((t) => (
                       <TaskCard
+                        key={t.id}
                         task={t}
                         deptName={getTaskDepartment(t, allEmployeesSafe, departments)}
                         projects={projects}
                         employees={allEmployeesSafe}
                         canUpdateStatus={canUpdateTaskStatus(t)}
+                        canDelete={Boolean(isManager || (employee?.id && t.assigner_id === employee.id))}
                         onStatusChange={(id, s) => updateStatus.mutate({ id, status: s })}
+                        onDelete={(id) => del.mutate(id)}
                       />
-                      {(isManager || (employee?.id && t.assigner_id === employee.id)) && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="absolute right-1 top-1 h-6 w-6 text-destructive opacity-0 transition-opacity hover:opacity-100"
-                          onClick={() => del.mutate(t.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           })}
@@ -1047,8 +1133,8 @@ export default function TasksPage() {
 
       {/* New Task Dialog */}
       <Dialog open={dialog} onOpenChange={setDialog}>
-        <DialogContent className="max-w-xl max-h-[88vh] flex flex-col p-0 overflow-hidden sm:max-w-xl">
-          <DialogHeader className="px-6 pt-5 pb-3 border-b shrink-0">
+        <DialogContent className="max-w-xl sm:max-w-xl max-h-[88vh] flex flex-col gap-0 p-0 overflow-hidden">
+          <DialogHeader className="px-6 pt-5 pb-3.5 border-b shrink-0">
             <DialogTitle>New Task</DialogTitle>
             <DialogDescription>Create a task and assign it to a department sector team member.</DialogDescription>
           </DialogHeader>
@@ -1089,33 +1175,33 @@ export default function TasksPage() {
             </div>
             
             {/* Auto-Generated Project Code Banner */}
-            <div className="flex items-center justify-between p-3 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/90 dark:border-indigo-800/70">
-              <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/90 dark:border-indigo-800/70">
+              <div className="space-y-0.5 min-w-0">
                 <Label className="text-[11px] font-semibold text-indigo-950 dark:text-indigo-200 flex items-center gap-1.5">
-                  <FolderKanban className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <FolderKanban className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                   Project Code (Auto-Generated Unique Key)
                 </Label>
                 <div className="font-mono text-sm font-bold text-indigo-700 dark:text-indigo-300">
                   {nextProjectCodePreview}
                 </div>
               </div>
-              <Badge variant="outline" className="text-[10px] bg-background border-indigo-200 text-indigo-700 font-semibold shadow-2xs">
+              <Badge variant="outline" className="text-[10px] bg-background border-indigo-200 text-indigo-700 font-semibold shadow-2xs shrink-0">
                 {taskProjectId !== 'none' || matchedProjectSuggestion ? 'Linked Project' : 'Auto Sequenced'}
               </Badge>
             </div>
 
             {/* Project & Department Selector */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between h-5">
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between min-h-5 gap-2">
                   <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                    <FolderKanban className="h-3.5 w-3.5 text-primary" />
+                    <FolderKanban className="h-3.5 w-3.5 text-primary shrink-0" />
                     Project
                   </Label>
-                  <span className="text-[10px] text-muted-foreground font-medium">Auto-takes Lead</span>
+                  <span className="text-[10px] text-muted-foreground font-medium whitespace-nowrap">Auto-takes Lead</span>
                 </div>
                 <Select value={taskProjectId} onValueChange={handleProjectChange}>
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-9 w-full text-xs [&>span]:truncate">
                     <SelectValue placeholder="Select Project (Optional)" />
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
@@ -1129,20 +1215,25 @@ export default function TasksPage() {
                 </Select>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between h-5">
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between min-h-5">
                   <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                    <Building2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                     Department / Sector
                   </Label>
                 </div>
                 <Select value={taskDeptId} onValueChange={(val) => setTaskDeptId(val)}>
-                  <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="All Departments" /></SelectTrigger>
+                  <SelectTrigger className="h-9 w-full text-xs [&>span]:truncate">
+                    <SelectValue placeholder="All Departments" />
+                  </SelectTrigger>
                   <SelectContent className="max-h-56">
                     <SelectItem value="all">All Departments / Sectors</SelectItem>
                     {departments.map((d) => (
                       <SelectItem key={d.id} value={d.id}>{d.name.trim()}</SelectItem>
                     ))}
+                    {!departments.some((d) => d.name.trim().toLowerCase() === 'general') && (
+                      <SelectItem value="__general__">General</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -1150,13 +1241,13 @@ export default function TasksPage() {
 
             {/* SECTION 1: Team Lead / Project Lead */}
             <div className="rounded-xl border border-amber-200/90 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/25 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between flex-wrap gap-1">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-1.5">
                   <Star className="h-4 w-4 fill-amber-500 text-amber-500 shrink-0" />
                   <Label className="text-xs font-bold text-amber-950 dark:text-amber-200">
                     Team Lead / Project Lead *
                   </Label>
-                  <Badge variant="outline" className="text-[10px] h-4.5 bg-amber-100/80 text-amber-800 dark:text-amber-300 border-amber-300">
+                  <Badge variant="outline" className="text-[10px] h-5 bg-amber-100/80 text-amber-800 dark:text-amber-300 border-amber-300">
                     Lead
                   </Badge>
                 </div>
@@ -1219,7 +1310,7 @@ export default function TasksPage() {
                   {deptMatchedEmployees.length > 0 && taskDeptId !== 'all' && (
                     <SelectGroup>
                       <SelectLabel className="text-xs font-semibold text-muted-foreground py-1">
-                        Sector Staff ({departments.find((d) => d.id === taskDeptId)?.name || 'Department'})
+                        Sector Staff ({taskDeptId === '__general__' ? 'General' : (departments.find((d) => d.id === taskDeptId)?.name || 'Department')})
                       </SelectLabel>
                       {deptMatchedEmployees.map((e) => (
                         <SelectItem key={e.id} value={e.id}>
@@ -1260,13 +1351,13 @@ export default function TasksPage() {
 
             {/* SECTION 2: Assign Team Members (N Members) */}
             <div className="rounded-xl border border-indigo-200/90 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/25 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between flex-wrap gap-1">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-1.5">
                   <Users className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                   <Label className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
                     Assign Team Members
                   </Label>
-                  <Badge variant="secondary" className="text-[10px] h-4.5 bg-indigo-100/90 text-indigo-800 dark:text-indigo-300 border-indigo-300">
+                  <Badge variant="secondary" className="text-[10px] h-5 bg-indigo-100/90 text-indigo-800 dark:text-indigo-300 border-indigo-300">
                     {memberIds.length} {memberIds.length === 1 ? 'member' : 'members'} selected
                   </Badge>
                 </div>
@@ -1336,7 +1427,7 @@ export default function TasksPage() {
                   {deptMatchedEmployees.length > 0 && taskDeptId !== 'all' && (
                     <SelectGroup>
                       <SelectLabel className="text-xs font-semibold text-muted-foreground py-1">
-                        Sector Staff ({departments.find((d) => d.id === taskDeptId)?.name || 'Department'})
+                        Sector Staff ({taskDeptId === '__general__' ? 'General' : (departments.find((d) => d.id === taskDeptId)?.name || 'Department')})
                       </SelectLabel>
                       {deptMatchedEmployees.map((e) => {
                         const isAdded = memberIds.includes(e.id)
@@ -1430,15 +1521,15 @@ export default function TasksPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Due date</Label>
-                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+              <div className="space-y-1.5 min-w-0">
+                <Label className="text-xs font-semibold">Due date</Label>
+                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9 text-xs" />
               </div>
-              <div className="space-y-2">
-                <Label>Priority</Label>
+              <div className="space-y-1.5 min-w-0">
+                <Label className="text-xs font-semibold">Priority</Label>
                 <Select value={priority} onValueChange={setPriority}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-9 w-full text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="high">High</SelectItem>
                     <SelectItem value="medium">Medium</SelectItem>

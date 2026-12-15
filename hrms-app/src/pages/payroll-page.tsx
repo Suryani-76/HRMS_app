@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import {
   Loader2,
   Banknote,
-  Plus,
+  Pencil,
   RefreshCw,
   CheckCircle2,
   Download,
@@ -195,6 +195,7 @@ export default function PayrollPage() {
   const deleteRowMutation = useDeletePayrollRow()
 
   const [editing, setEditing] = useState<PayrollProfile | null>(null)
+  const [generatingEmpId, setGeneratingEmpId] = useState<string | null>(null)
   const [confirmGenerate, setConfirmGenerate] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [excelModalOpen, setExcelModalOpen] = useState(false)
@@ -536,26 +537,53 @@ export default function PayrollPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredProfiles.map((p) => (
-                    <tr key={p.employee_id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-2.5">
-                        <p className="font-medium">
-                          {p.employee?.first_name} {p.employee?.last_name}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{p.employee?.employee_code}</p>
-                      </td>
-                      <td className="px-4 py-2.5">{formatCurrency(p.basic_salary)}</td>
-                      <td className="px-4 py-2.5">{formatCurrency(p.hra)}</td>
-                      <td className="px-4 py-2.5">{formatCurrency(p.allowances)}</td>
-                      <td className="px-4 py-2.5">{p.pf_percent ?? 0}%</td>
-                      <td className="px-4 py-2.5">{p.tax_percent ?? 0}%</td>
-                      <td className="px-4 py-2.5 text-right">
-                        <Button variant="outline" size="sm" onClick={() => setEditing(p)}>
-                          <Plus className="h-4 w-4 mr-1" /> Edit
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredProfiles.map((p) => {
+                    const alreadyGenerated = periodPayroll.some((pr) => pr.employee_id === p.employee_id)
+                    const isGeneratingRow = generate.isPending && generatingEmpId === p.employee_id
+                    return (
+                      <tr key={p.employee_id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
+                        <td className="px-4 py-2.5">
+                          <p className="font-medium">
+                            {p.employee?.first_name} {p.employee?.last_name}
+                          </p>
+                          <p className="text-xs text-muted-foreground">{p.employee?.employee_code}</p>
+                        </td>
+                        <td className="px-4 py-2.5">{formatCurrency(p.basic_salary)}</td>
+                        <td className="px-4 py-2.5">{formatCurrency(p.hra)}</td>
+                        <td className="px-4 py-2.5">{formatCurrency(p.allowances)}</td>
+                        <td className="px-4 py-2.5">{p.pf_percent ?? 0}%</td>
+                        <td className="px-4 py-2.5">{p.tax_percent ?? 0}%</td>
+                        <td className="px-4 py-2.5 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant={alreadyGenerated ? 'secondary' : 'default'}
+                              disabled={generate.isPending}
+                              onClick={() => {
+                                setGeneratingEmpId(p.employee_id)
+                                generate.mutate(
+                                  { period, employeeId: p.employee_id },
+                                  { onSettled: () => setGeneratingEmpId(null) }
+                                )
+                              }}
+                              className="gap-1.5 text-xs"
+                              title={`Generate ${monthName(period)} payroll for ${p.employee?.first_name ?? 'employee'}`}
+                            >
+                              {isGeneratingRow ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Banknote className="h-3.5 w-3.5" />
+                              )}
+                              {alreadyGenerated ? 'Recalculate' : 'Generate Payroll'}
+                            </Button>
+                            <Button variant="outline" size="sm" onClick={() => setEditing(p)} className="text-xs">
+                              <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

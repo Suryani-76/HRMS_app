@@ -95,16 +95,16 @@ export function NotificationCenter() {
           )}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 p-0">
-        <div className="flex items-center justify-between border-b px-3 py-2.5">
+      <DropdownMenuContent align="end" className="w-[min(22rem,calc(100vw-1.5rem))] p-0 overflow-hidden">
+        <div className="flex items-center justify-between border-b px-3.5 py-2.5">
           <span className="text-sm font-semibold">Notifications</span>
           {unread > 0 && (
-            <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => markAll.mutate()}>
+            <Button variant="ghost" size="sm" className="h-7 text-xs shrink-0" onClick={() => markAll.mutate()}>
               <CheckCheck className="h-3.5 w-3.5 mr-1" /> Mark all read
             </Button>
           )}
         </div>
-        <ScrollArea className="h-80">
+        <ScrollArea className="h-80 w-full">
           {isLoading ? (
             <div className="space-y-2 p-3">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -114,19 +114,19 @@ export function NotificationCenter() {
           ) : notifications.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">No notifications yet</div>
           ) : (
-            <div className="p-1.5 divide-y divide-border/40">
+            <div className="p-1.5 divide-y divide-border/40 w-full">
               {notifications.slice(0, 10).map((n) => (
                 <div
                   key={n.id}
                   className={cn(
-                    'group flex items-start justify-between gap-2 rounded-lg px-2.5 py-2 hover:bg-accent transition-colors',
+                    'group flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2.5 hover:bg-accent transition-colors overflow-hidden',
                     !n.is_read && 'bg-accent/40'
                   )}
                 >
                   <Link
                     to={n.link || '/notifications'}
                     onClick={() => !n.is_read && markRead.mutate(n.id)}
-                    className="flex flex-1 gap-2.5 min-w-0"
+                    className="flex flex-1 items-start gap-2.5 min-w-0"
                   >
                     <span
                       className={cn(
@@ -136,10 +136,16 @@ export function NotificationCenter() {
                     >
                       {n.type === 'success' ? '✓' : n.type === 'error' ? '!' : 'i'}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{n.title}</span>
-                      {n.message && <span className="block truncate text-xs text-muted-foreground">{n.message}</span>}
-                      <span className="mt-0.5 block text-[11px] text-muted-foreground/70">
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="block whitespace-normal break-words text-sm font-medium leading-snug text-foreground">
+                        {n.title}
+                      </span>
+                      {n.message && (
+                        <span className="block whitespace-normal break-words text-xs leading-relaxed text-muted-foreground">
+                          {n.message}
+                        </span>
+                      )}
+                      <span className="pt-0.5 block text-[11px] text-muted-foreground/70">
                         {format(parseISO(n.created_at), 'MMM d, h:mm a')}
                       </span>
                     </span>
@@ -147,7 +153,7 @@ export function NotificationCenter() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-6 w-6 text-slate-400 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                    className="mt-0.5 h-6 w-6 text-slate-400 hover:text-destructive opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
                     title="Dismiss"
                     onClick={(e) => {
                       e.stopPropagation()

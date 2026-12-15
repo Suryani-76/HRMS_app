@@ -65,6 +65,76 @@ export function detectDocumentFormatFromFile(fileName?: string): string {
   return ''
 }
 
+export function getAcceptForDocType(docType?: string): string {
+  switch (docType) {
+    case 'PDF':
+    case 'PDF (.pdf)':
+      return '.pdf,application/pdf'
+    case 'Word (DOC/DOCX)':
+    case 'Word (.doc / .docx)':
+      return '.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    case 'Excel (XLS/XLSX)':
+    case 'Excel (.xls / .xlsx)':
+      return '.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    case 'PowerPoint (.ppt / .pptx)':
+      return '.ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    case 'JPG':
+      return '.jpg,.jpeg,image/jpeg'
+    case 'PNG':
+      return '.png,image/png'
+    case 'Image (.jpg / .png)':
+      return '.jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp'
+    case 'CSV':
+      return '.csv,text/csv'
+    case 'Text':
+      return '.txt,text/plain'
+    case 'CSV / Text (.csv / .txt)':
+      return '.csv,.txt,text/csv,text/plain'
+    case 'Archive (.zip)':
+      return '.zip,.rar,.7z,application/zip'
+    default:
+      return '.pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip'
+  }
+}
+
+export function validateFileMatchesDocType(
+  file: { name?: string; type?: string } | null | undefined,
+  docType?: string
+): string | null {
+  if (!file || !docType || docType === '__none__' || docType === 'Other') return null
+  const fileName = (file.name || '').trim()
+  const dotIdx = fileName.lastIndexOf('.')
+  const ext = dotIdx >= 0 ? fileName.slice(dotIdx + 1).toLowerCase() : ''
+  const shownExt = ext ? `.${ext}` : 'unknown format'
+
+  const rules: Record<string, { allowed: string[]; label: string }> = {
+    PDF: { allowed: ['pdf'], label: 'PDF (.pdf)' },
+    'PDF (.pdf)': { allowed: ['pdf'], label: 'PDF (.pdf)' },
+    'Word (DOC/DOCX)': { allowed: ['doc', 'docx'], label: 'Word (.doc / .docx)' },
+    'Word (.doc / .docx)': { allowed: ['doc', 'docx'], label: 'Word (.doc / .docx)' },
+    'Excel (XLS/XLSX)': { allowed: ['xls', 'xlsx'], label: 'Excel (.xls / .xlsx)' },
+    'Excel (.xls / .xlsx)': { allowed: ['xls', 'xlsx'], label: 'Excel (.xls / .xlsx)' },
+    'PowerPoint (.ppt / .pptx)': { allowed: ['ppt', 'pptx'], label: 'PowerPoint (.ppt / .pptx)' },
+    JPG: { allowed: ['jpg', 'jpeg'], label: 'JPG (.jpg / .jpeg)' },
+    PNG: { allowed: ['png'], label: 'PNG (.png)' },
+    'Image (.jpg / .png)': { allowed: ['jpg', 'jpeg', 'png', 'gif', 'webp'], label: 'Image (.jpg / .png)' },
+    CSV: { allowed: ['csv'], label: 'CSV (.csv)' },
+    Text: { allowed: ['txt'], label: 'Text (.txt)' },
+    'CSV / Text (.csv / .txt)': { allowed: ['csv', 'txt'], label: 'CSV / Text (.csv / .txt)' },
+    'Archive (.zip)': { allowed: ['zip', 'rar', '7z'], label: 'Archive (.zip / .rar)' },
+  }
+
+  const rule = rules[docType]
+  if (!rule) return null
+
+  if (!rule.allowed.includes(ext)) {
+    const allowedList = rule.allowed.map((e) => `.${e}`).join(' or ')
+    return `Invalid file type (${shownExt}). Selected format is "${rule.label}" — please upload a ${allowedList} file.`
+  }
+
+  return null
+}
+
 const LOCAL_PROJECT_DOCS_KEY = 'hrms_project_documents_v1'
 
 export interface ProjectDocumentGroup {
@@ -256,24 +326,25 @@ export function groupDocumentsByProject(
 
       if (matchedProject && projectMap.has(matchedProject.id)) {
         const group = projectMap.get(matchedProject.id)!
-        group.documents.push(enriched)
+        group.documents.push({
+          ...enriched,
+          project_id: matchedProject.id,
+          project_code: matchedProject.project_code,
+          project_name: matchedProject.project_name,
+        })
         group.totalSize += enriched.file_size || 0
-      } else {
-        // Create custom group for this project code/name
-        const customKey = pCode || pName || 'custom-project'
-        if (!projectMap.has(customKey)) {
-          projectMap.set(customKey, {
-            projectId: customKey,
-            projectCode: pCode || 'PRJ-SPEC',
-            projectName: pName || pCode || 'Project Deliverables',
-            documents: [],
-            totalSize: 0,
-            lastUpdated: enriched.created_at,
-          })
+        if (new Date(enriched.created_at).getTime() > new Date(group.lastUpdated).getTime()) {
+          group.lastUpdated = enriched.created_at
         }
-        const group = projectMap.get(customKey)!
-        group.documents.push(enriched)
-        group.totalSize += enriched.file_size || 0
+      } else {
+        // Do NOT create ghost project groups for deleted/non-existent projects lacking Head & Team Lead.
+        // Fall back orphaned document into general documents without stale project tags.
+        generalDocuments.push({
+          ...enriched,
+          project_id: null,
+          project_code: null,
+          project_name: null,
+        })
       }
     } else {
       generalDocuments.push(enriched)

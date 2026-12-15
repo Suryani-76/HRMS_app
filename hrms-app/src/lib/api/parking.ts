@@ -127,27 +127,18 @@ export async function fetchAllParkingPasses(): Promise<ParkingPass[]> {
     }
 
     if (data && data.length > 0) {
-      // Merge remote with local passes by id to avoid dropping local records
-      const localMap = new Map(local.map((p) => [p.id, p]))
-      const merged: ParkingPass[] = (data as ParkingPass[]).map((remote) => {
-        const localRecord = localMap.get(remote.id)
-        if (localRecord && localRecord.updated_at && remote.updated_at) {
-          const localTime = new Date(localRecord.updated_at).getTime()
-          const remoteTime = new Date(remote.updated_at).getTime()
-          if (localTime >= remoteTime) {
-            return { ...remote, ...localRecord }
-          }
-        }
-        return remote
-      })
+      // Remote Supabase records are ALWAYS the source of truth (never let stale local cache revert Approved -> Pending)
+      const remoteList = data as ParkingPass[]
+      const remoteIds = new Set(remoteList.map((r) => r.id))
+      const merged: ParkingPass[] = [...remoteList]
 
+      // Keep only sample/offline-only local passes that have not been saved to Supabase yet
       for (const lp of local) {
-        if (!merged.some((m) => m.id === lp.id)) {
+        if (!remoteIds.has(lp.id) && lp.id.startsWith('pass-sample-')) {
           merged.push(lp)
         }
       }
 
-      // Sort newest created_at first
       merged.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       saveLocalPasses(merged)
       return merged
@@ -162,45 +153,69 @@ export async function fetchAllParkingPasses(): Promise<ParkingPass[]> {
 }
 
 /**
- * Fetch parking pass for a specific employee by email or employee code
+ * Fetch ALL parking passes for a specific employee (supports multiple vehicles e.g. 2-Wheeler + 4-Wheeler)
  */
-export async function fetchParkingPassByEmployee(email: string, employeeCode?: string): Promise<ParkingPass | null> {
+export async function fetchParkingPassesByEmployee(
+  email: string,
+  employeeCode?: string,
+  employeeId?: string
+): Promise<ParkingPass[]> {
   const emailClean = (email || '').trim().toLowerCase()
   const codeClean = (employeeCode || '').trim().toLowerCase()
+  const idClean = (employeeId || '').trim()
   const local = getLocalPasses()
-  const localFound = local.find(
-    (p) =>
+  const matchesLocal = (p: ParkingPass) =>
+    Boolean(
+      (idClean && p.employee_id === idClean) ||
       (emailClean && p.employee_email?.toLowerCase() === emailClean) ||
-      (codeClean && p.employee_code?.toLowerCase() === codeClean) ||
-      ((emailClean === 'hr@oklut.com' || emailClean.startsWith('hr@')) &&
-        (p.employee_email?.toLowerCase() === 'hr@oklut.com' || p.employee_email?.toLowerCase().startsWith('hr@')))
-  )
+      (codeClean && p.employee_code?.toLowerCase() === codeClean)
+    )
+  const localFound = local.filter(matchesLocal)
 
   try {
-    const { data, error } = await supabase
-      .from('parking_passes')
-      .select('*')
-      .ilike('employee_email', emailClean)
-      .order('created_at', { ascending: false })
-      .limit(1)
+    const orClauses = [
+      idClean ? `employee_id.eq.${idClean}` : '',
+      emailClean ? `employee_email.ilike.${emailClean}` : '',
+      codeClean ? `employee_code.ilike.${codeClean}` : '',
+    ].filter(Boolean)
 
-    if (!error && data && data.length > 0) {
-      const remote = data[0] as ParkingPass
-      if (localFound && localFound.id === remote.id && localFound.updated_at) {
-        const localTime = new Date(localFound.updated_at).getTime()
-        const remoteTime = new Date(remote.updated_at || 0).getTime()
-        if (localTime >= remoteTime) {
-          return { ...remote, ...localFound }
+    if (orClauses.length > 0) {
+      const { data, error } = await supabase
+        .from('parking_passes')
+        .select('*')
+        .or(orClauses.join(','))
+        .order('created_at', { ascending: false })
+
+      if (!error && data) {
+        const remotePasses = data as ParkingPass[]
+        // Sync fresh remote records into localStorage so stale Pending cache never reappears
+        if (remotePasses.length > 0) {
+          const remoteIds = new Set(remotePasses.map((r) => r.id))
+          const cleanedLocal = local.filter((p) => !remoteIds.has(p.id) && !matchesLocal(p))
+          saveLocalPasses([...remotePasses, ...cleanedLocal])
+          return remotePasses
         }
+        // Remote succeeded with 0 rows: only return sample entry if matching sample account
+        return localFound.filter((p) => p.id.startsWith('pass-sample-'))
       }
-      return remote
     }
   } catch (e) {
-    console.warn('Supabase fetch failed for employee parking pass:', e)
+    console.warn('Supabase fetch failed for employee parking passes:', e)
   }
 
-  // Fallback to local storage
-  return localFound || null
+  return localFound
+}
+
+/**
+ * Fetch primary parking pass for a specific employee by email or employee code
+ */
+export async function fetchParkingPassByEmployee(
+  email: string,
+  employeeCode?: string,
+  employeeId?: string
+): Promise<ParkingPass | null> {
+  const passes = await fetchParkingPassesByEmployee(email, employeeCode, employeeId)
+  return passes.find((p) => p.status === 'Approved') || passes[0] || null
 }
 
 /**
@@ -266,8 +281,8 @@ export async function submitVehicleParkingRequest(
       .single()
 
     if (!error && data) {
-      // Update local storage too
-      const local = getLocalPasses().filter((p) => p.employee_id !== newPass.employee_id)
+      // Preserve all existing vehicle passes for this employee (do NOT delete their other vehicles!)
+      const local = getLocalPasses().filter((p) => p.id !== (data as ParkingPass).id)
       saveLocalPasses([data as ParkingPass, ...local])
       return data as ParkingPass
     }
@@ -275,8 +290,8 @@ export async function submitVehicleParkingRequest(
     console.warn('Supabase insert failed, saving to local state:', err)
   }
 
-  // Fallback save locally
-  const local = getLocalPasses().filter((p) => p.employee_id !== newPass.employee_id)
+  // Fallback save locally without wiping out other vehicles of this employee
+  const local = getLocalPasses().filter((p) => p.id !== newPass.id)
   const updated = [newPass, ...local]
   saveLocalPasses(updated)
   return newPass

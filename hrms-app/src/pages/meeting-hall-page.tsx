@@ -63,23 +63,67 @@ function formatBookingSchedule(startTime: string, endTime: string) {
   }
 }
 
+function getDefaultBookingTimes(isDirectAdmin: boolean) {
+  const base = new Date(Date.now() + (isDirectAdmin ? 15 : 45) * 60 * 1000)
+  // Round up to next 15-minute slot
+  const rem = base.getMinutes() % 15
+  if (rem !== 0) {
+    base.setMinutes(base.getMinutes() + (15 - rem), 0, 0)
+  } else {
+    base.setSeconds(0, 0)
+  }
+  const end = new Date(base.getTime() + 60 * 60 * 1000)
+  // If rounding crossed midnight, keep end on same day 23:59 or move start+end to tomorrow 10:00-11:00
+  if (end.getDate() !== base.getDate()) {
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const dStr = format(tomorrow, 'yyyy-MM-dd')
+    return { date: dStr, start: '10:00', end: '11:00' }
+  }
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    date: format(base, 'yyyy-MM-dd'),
+    start: `${pad(base.getHours())}:${pad(base.getMinutes())}`,
+    end: `${pad(end.getHours())}:${pad(end.getMinutes())}`,
+  }
+}
+
+function parseLocalDateTime(dateStr: string, timeStr: string): Date {
+  const [y, m, d] = (dateStr || '').split('-').map(Number)
+  const [hh, mm] = (timeStr || '').split(':').map(Number)
+  if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) {
+    return new Date(NaN)
+  }
+  return new Date(y, m - 1, d, hh, mm, 0, 0)
+}
+
 export default function MeetingHallPage() {
   const { user, employee, isAdmin, isHR } = useAuth()
-  // Pure Admin / CEO (excludes HR accounts so HR-scheduled bookings require Admin approval)
-  const isPureAdmin = isAdmin && !isHR
+  const userEmailLower = (user?.email || employee?.email || '').toLowerCase().trim()
+  const userRoleLower = (user?.role?.name || '').toLowerCase().trim()
+  // Pure Admin / CEO (excludes subordinate HR accounts so HR-scheduled bookings require Admin/CEO approval, while CEO/Admin always has full approval authority)
+  const isPureAdmin =
+    userRoleLower === 'admin' ||
+    userRoleLower === 'ceo' ||
+    userEmailLower === 'ceo@oklut.com' ||
+    userEmailLower === 'hr@oklut.in' ||
+    userEmailLower.startsWith('admin@') ||
+    userEmailLower.startsWith('ceo@') ||
+    (isAdmin && !isHR)
   const { data: allEmployees = [] } = useEmployees()
   const { data: bookings = [], isLoading } = useMeetingHallBookings()
   const createBooking = useCreateMeetingHallBooking()
   const updateStatus = useUpdateMeetingHallBookingStatus()
   const deleteBooking = useDeleteMeetingHallBooking()
 
+  const initialSlot = useMemo(() => getDefaultBookingTimes(isPureAdmin), [isPureAdmin])
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [startDate, setStartDate] = useState(format(new Date(), 'yyyy-MM-dd'))
-  const [endDate, setEndDate] = useState(format(new Date(), 'yyyy-MM-dd'))
-  const [startTime, setStartTime] = useState('15:00')
-  const [endTime, setEndTime] = useState('16:30')
+  const [startDate, setStartDate] = useState(initialSlot.date)
+  const [endDate, setEndDate] = useState(initialSlot.date)
+  const [startTime, setStartTime] = useState(initialSlot.start)
+  const [endTime, setEndTime] = useState(initialSlot.end)
 
   // Derived state
   const now = new Date()
@@ -141,26 +185,31 @@ export default function MeetingHallPage() {
       allEmployees.find((emp) => user?.email && emp.email?.toLowerCase() === user.email.toLowerCase())?.id ||
       ''
 
-    const start = new Date(`${startDate}T${startTime}`)
-    const end = new Date(`${endDate}T${endTime}`)
+    const start = parseLocalDateTime(startDate, startTime)
+    const end = parseLocalDateTime(endDate, endTime)
 
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
       return toast.error('Please enter valid start and end date & time')
     }
 
-    const nowMinute = new Date()
-    nowMinute.setSeconds(0, 0)
-    if (start.getTime() < nowMinute.getTime()) {
-      return toast.error('Start date & time cannot be in the past')
+    const currentNow = new Date()
+    if (start.getTime() <= currentNow.getTime() || end.getTime() <= currentNow.getTime()) {
+      return toast.error('Cannot book the meeting hall for a past time slot. Please choose a future start and end time.')
     }
 
-    const minAdvanceMs = Date.now() + 30 * 60 * 1000
+    const minAdvanceMs = currentNow.getTime() + 30 * 60 * 1000
     if (!isPureAdmin && start.getTime() < minAdvanceMs) {
       return toast.error('Meeting must be scheduled at least 30 minutes in advance for HR/Admin approval.')
     }
 
     if (end <= start) {
       return toast.error('End date & time must be after start date & time')
+    }
+
+    const [sH, sM] = startTime.split(':').map(Number)
+    const [eH, eM] = endTime.split(':').map(Number)
+    if (startDate === endDate && eH * 60 + eM <= sH * 60 + sM) {
+      return toast.error('End time must be after start time')
     }
 
     // Check for overlap with approved bookings
@@ -192,16 +241,39 @@ export default function MeetingHallPage() {
       setIsDialogOpen(false)
       setTitle('')
       setDescription('')
-      setStartDate(format(new Date(), 'yyyy-MM-dd'))
-      setEndDate(format(new Date(), 'yyyy-MM-dd'))
-      setStartTime('15:00')
-      setEndTime('16:30')
+      const nextSlot = getDefaultBookingTimes(isPureAdmin)
+      setStartDate(nextSlot.date)
+      setEndDate(nextSlot.date)
+      setStartTime(nextSlot.start)
+      setEndTime(nextSlot.end)
     } catch {
       // toast is handled in mutation
     }
   }
 
   const handleUpdateStatus = (id: string, status: 'Approved' | 'Rejected') => {
+    if (status === 'Approved') {
+      const target = bookings.find((b) => b.id === id)
+      if (target) {
+        const bStart = new Date(target.start_time)
+        const bEnd = new Date(target.end_time)
+        const currentNow = new Date()
+        if (bEnd.getTime() <= currentNow.getTime() || bStart.getTime() < currentNow.getTime()) {
+          toast.error('Cannot approve this booking because its scheduled time has already passed.')
+          return
+        }
+        const overlapsApproved = bookings.some((b) => {
+          if (b.id === id || b.status !== 'Approved') return false
+          const existStart = new Date(b.start_time)
+          const existEnd = new Date(b.end_time)
+          return bStart < existEnd && bEnd > existStart
+        })
+        if (overlapsApproved) {
+          toast.error('Cannot approve: this slot overlaps with another already-approved booking.')
+          return
+        }
+      }
+    }
     updateStatus.mutate({
       id,
       status,
@@ -211,6 +283,9 @@ export default function MeetingHallPage() {
 
   const isBookingByHR = (req: (typeof bookings)[number]) => {
     const reqEmail = (req.requester?.email || '').toLowerCase().trim()
+    if (reqEmail === 'ceo@oklut.com' || reqEmail === 'hr@oklut.in' || reqEmail.startsWith('admin@') || reqEmail.startsWith('ceo@')) {
+      return false
+    }
     const deptName = ((req.requester as any)?.department?.name || '').toLowerCase()
     const matchedEmp = allEmployees.find(
       (e) => e.id === req.requested_by || (reqEmail && e.email?.toLowerCase() === reqEmail)
@@ -249,7 +324,19 @@ export default function MeetingHallPage() {
           <p className="text-muted-foreground mt-1">Book the main conference hall and view real-time availability.</p>
         </div>
 
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <Dialog
+          open={isDialogOpen}
+          onOpenChange={(open) => {
+            setIsDialogOpen(open)
+            if (open) {
+              const freshSlot = getDefaultBookingTimes(isPureAdmin)
+              setStartDate(freshSlot.date)
+              setEndDate(freshSlot.date)
+              setStartTime(freshSlot.start)
+              setEndTime(freshSlot.end)
+            }
+          }}
+        >
           <DialogTrigger asChild>
             <Button size="lg" className="shadow-sm">
               <Plus className="mr-2 h-5 w-5" /> Book Hall
@@ -309,7 +396,7 @@ export default function MeetingHallPage() {
                         }
                       }}
                       required
-                      min={format(now, 'yyyy-MM-dd')}
+                      min={getLocalTodayStr()}
                     />
                   </div>
                   <div className="grid gap-2">
@@ -320,7 +407,7 @@ export default function MeetingHallPage() {
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}
                       required
-                      min={startDate || format(now, 'yyyy-MM-dd')}
+                      min={startDate || getLocalTodayStr()}
                     />
                   </div>
                 </div>

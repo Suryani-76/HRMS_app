@@ -66,7 +66,7 @@ import { SearchableEmployeeSelect } from '@/components/ui/searchable-employee-se
 import { Textarea } from '@/components/ui/textarea'
 
 export default function BankDetailsPage() {
-  const { user, employee, isAdmin, isHR } = useAuth()
+  const { user, employee, loading: authLoading, isAdmin, isHR } = useAuth()
 
   // Strict HR / Admin check:
   // ONLY true admin, HR role, or accounts with admin/hr email or ceo@oklut.com
@@ -97,7 +97,7 @@ export default function BankDetailsPage() {
 
   // Employees list for selection and joining
   const [employees, setEmployees] = useState<Employee[]>([])
-  const [, setLoadingEmployees] = useState(true)
+  const [loadingEmployees, setLoadingEmployees] = useState(true)
 
   // Dedicated HR Profile fallback if the logged-in HR/Admin user has no direct employee row
   const hrAdminProfile: Employee = useMemo(() => {
@@ -131,11 +131,22 @@ export default function BankDetailsPage() {
     return ''
   })
   const currentSelectedEmp = useMemo(() => {
-    return employees.find((e) => e.id === selectedEmployeeId) || (isHrOrAdmin ? hrAdminProfile : null)
-  }, [employees, selectedEmployeeId, isHrOrAdmin, hrAdminProfile])
+    if (!isHrOrAdmin) {
+      return (
+        (employee?.id && employees.find((e) => e.id === employee.id)) ||
+        (userEmail && employees.find((e) => e.email?.toLowerCase() === userEmail)) ||
+        (employee?.employee_code &&
+          employees.find((e) => e.employee_code?.toLowerCase() === employee.employee_code?.toLowerCase())) ||
+        employee ||
+        null
+      )
+    }
+    return employees.find((e) => e.id === selectedEmployeeId) || hrAdminProfile
+  }, [employees, selectedEmployeeId, isHrOrAdmin, hrAdminProfile, employee, userEmail])
 
   // Is current selected profile the logged in user themselves?
   const isViewingSelf = useMemo(() => {
+    if (!isHrOrAdmin) return true
     if (!currentSelectedEmp) return false
     return (
       currentSelectedEmp.id === hrAdminProfile.id ||
@@ -143,7 +154,7 @@ export default function BankDetailsPage() {
       (userEmail && currentSelectedEmp.email?.toLowerCase() === userEmail) ||
       (employee?.employee_code && currentSelectedEmp.employee_code?.toLowerCase() === employee.employee_code?.toLowerCase())
     )
-  }, [currentSelectedEmp, hrAdminProfile, employee, userEmail])
+  }, [isHrOrAdmin, currentSelectedEmp, hrAdminProfile, employee, userEmail])
 
   // Auto-verify toggle for HR when taking details for an employee
   const [autoVerifyForPayroll, setAutoVerifyForPayroll] = useState(true)
@@ -205,6 +216,7 @@ export default function BankDetailsPage() {
   const [kycFileMeta, setKycFileMeta] = useState<{ size?: number; snippet?: string } | null>(null)
   const [copiedAcc, setCopiedAcc] = useState<string | null>(null)
   const [sizeLimitPopup, setSizeLimitPopup] = useState<{ fileName: string; fileSizeMb: string } | null>(null)
+  const [alreadyExistsPopup, setAlreadyExistsPopup] = useState(false)
 
   // Load all employees from Supabase
   const loadEmployees = async () => {
@@ -226,17 +238,15 @@ export default function BankDetailsPage() {
         const combined = isHrOrAdmin && !hasHrInList ? [hrAdminProfile, ...empList] : empList
         setEmployees(combined)
 
-        // Find current logged-in employee record
+        // Find current logged-in employee record (never fall back to combined[0] for non-HR users)
         const myEmp =
           (employee?.id && combined.find((e) => e.id === employee.id)) ||
-          combined.find((e) => e.email?.toLowerCase() === userEmail) ||
+          (userEmail && combined.find((e) => e.email?.toLowerCase() === userEmail)) ||
           (employee?.employee_code && combined.find((e) => e.employee_code?.toLowerCase() === employee.employee_code?.toLowerCase())) ||
-          (isHrOrAdmin ? hrAdminProfile : combined[0])
+          (isHrOrAdmin ? hrAdminProfile : null)
 
         if (myEmp) {
           setSelectedEmployeeId(myEmp.id)
-        } else if (combined.length > 0 && !selectedEmployeeId) {
-          setSelectedEmployeeId(combined[0].id)
         }
       }
     } catch (err) {
@@ -389,12 +399,24 @@ export default function BankDetailsPage() {
     isFormDirtyRef.current = false
   }
 
-  // Only auto-populate when switching employees or initially loaded
+  // Track the employee id + bank record key currently loaded into form to prevent overwriting user input
+  const lastLoadedBankKeyRef = useRef<string | null>(null)
+
+  // Only auto-populate when switching employees or when saved bank details arrive on initial load
   useEffect(() => {
     if (!currentSelectedEmp) return
 
-    if (lastLoadedEmpIdRef.current !== currentSelectedEmp.id) {
+    const existing = bankDetailsList.find(
+      (b) =>
+        b.employee_id === currentSelectedEmp.id ||
+        b.employee_code.toLowerCase() === currentSelectedEmp.employee_code?.toLowerCase() ||
+        b.employee_email.toLowerCase() === currentSelectedEmp.email?.toLowerCase()
+    )
+    const nextKey = `${currentSelectedEmp.id}:${existing?.id || 'none'}:${existing?.status || 'none'}`
+
+    if (lastLoadedEmpIdRef.current !== currentSelectedEmp.id || (!isFormDirtyRef.current && lastLoadedBankKeyRef.current !== nextKey)) {
       populateFormForEmployee(currentSelectedEmp, bankDetailsList)
+      lastLoadedBankKeyRef.current = nextKey
     }
   }, [currentSelectedEmp, bankDetailsList])
 
@@ -486,6 +508,26 @@ export default function BankDetailsPage() {
     e.preventDefault()
     if (!currentSelectedEmp) {
       toast.error('Please select an employee profile.')
+      return
+    }
+
+    const effectiveBankCheck = bankName === 'Other' ? customBankName.trim() : bankName
+    const cleanAccCheck = accountNumber.replace(/\D/g, '')
+    const cleanIfscCheck = ifscCode.trim().toUpperCase()
+    const isUnchangedFromExisting =
+      Boolean(currentEmpBankDetail) &&
+      (currentEmpBankDetail?.account_number || '').replace(/\D/g, '') === cleanAccCheck &&
+      (currentEmpBankDetail?.ifsc_code || '').trim().toUpperCase() === cleanIfscCheck &&
+      (currentEmpBankDetail?.bank_name || '').trim().toLowerCase() === effectiveBankCheck.toLowerCase() &&
+      (currentEmpBankDetail?.account_holder_name || '').trim().toLowerCase() === accountHolderName.trim().toLowerCase()
+
+    // Once HR has approved an employee's bank details, block employee resubmission and show "Details Already Exist" pop-up
+    if (
+      (currentEmpBankDetail?.status === 'verified' && (!isHrOrAdmin || (isViewingSelf && isUnchangedFromExisting))) ||
+      (currentEmpBankDetail?.status === 'pending' && (!isHrOrAdmin || isViewingSelf) && isUnchangedFromExisting)
+    ) {
+      setAlreadyExistsPopup(true)
+      toast.warning('Bank details already exist.')
       return
     }
 
@@ -1258,7 +1300,12 @@ export default function BankDetailsPage() {
             </CardHeader>
 
             <CardContent className="pt-4">
-              {currentSelectedEmp ? (
+              {authLoading || (!currentSelectedEmp && (loadingEmployees || loadingBankDetails)) ? (
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border text-xs text-muted-foreground">
+                  <RefreshCw className="h-4 w-4 animate-spin text-indigo-600" />
+                  <span>Loading your official banking profile...</span>
+                </div>
+              ) : currentSelectedEmp ? (
                 <div className="flex flex-wrap items-center justify-between gap-4 p-3 rounded-xl bg-slate-50 border">
                   <div className="flex items-center gap-3">
                     <div className="h-10 w-10 rounded-full bg-indigo-600 text-white font-bold text-sm flex items-center justify-center">
@@ -2903,6 +2950,48 @@ export default function BankDetailsPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bank Details Already Exist Popup */}
+      <Dialog open={alreadyExistsPopup} onOpenChange={setAlreadyExistsPopup}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-slate-900">
+                  Bank Details Already Exist
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                  Duplicate submission prevented.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          <div className="py-2 text-xs text-slate-700 space-y-2 leading-relaxed">
+            <p>
+              {currentEmpBankDetail?.status === 'verified'
+                ? 'Your bank details have already been approved and verified by HR, and these details already exist in our payroll system.'
+                : 'These bank details already exist and are currently awaiting HR verification.'}
+            </p>
+            {currentEmpBankDetail?.status === 'verified' && (
+              <p className="text-slate-500">
+                If you need to update your verified salary account, please request HR to unlock or update your banking record.
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              onClick={() => setAlreadyExistsPopup(false)}
+              className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white"
+            >
+              OK
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

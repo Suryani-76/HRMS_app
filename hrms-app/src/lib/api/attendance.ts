@@ -851,6 +851,48 @@ export async function cancelLeave(id: string) {
   return data as LeaveRequest
 }
 
+export async function deleteLeaveRequest(id: string) {
+  const { data: existing } = await supabase
+    .from('leave_requests')
+    .select('id, employee_id, leave_type_id, start_date, status')
+    .eq('id', id)
+    .maybeSingle()
+
+  const { error } = await supabase.from('leave_requests').delete().eq('id', id)
+  if (error) throw error
+
+  // If an approved leave request was deleted, recalculate used days so leave_balances stay accurate
+  if (existing?.status === 'approved' && existing.employee_id && existing.leave_type_id) {
+    try {
+      const year = existing.start_date
+        ? Number(String(existing.start_date).slice(0, 4)) || new Date().getFullYear()
+        : new Date().getFullYear()
+      const { data: remainingApproved } = await supabase
+        .from('leave_requests')
+        .select('days')
+        .eq('employee_id', existing.employee_id)
+        .eq('leave_type_id', existing.leave_type_id)
+        .eq('status', 'approved')
+        .gte('start_date', `${year}-01-01`)
+        .lte('start_date', `${year}-12-31`)
+
+      const recalculatedUsed = (remainingApproved ?? []).reduce(
+        (sum, r) => sum + (Number((r as { days?: number }).days) || 0),
+        0
+      )
+
+      await supabase
+        .from('leave_balances')
+        .update({ used: recalculatedUsed })
+        .eq('employee_id', existing.employee_id)
+        .eq('leave_type_id', existing.leave_type_id)
+        .eq('year', year)
+    } catch (e) {
+      console.warn('Failed to recalculate leave balance after deleting leave request:', e)
+    }
+  }
+}
+
 export async function fetchLeaveBalances(employeeId: string, year: number): Promise<LeaveBalance[]> {
   if (!employeeId) return []
   try {

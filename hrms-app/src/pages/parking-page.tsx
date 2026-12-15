@@ -5,7 +5,7 @@ import type { Employee, ParkingPass } from '@/lib/database.types'
 import { generateQrCodeDataUrl } from '@/lib/barcode'
 import {
   fetchAllParkingPasses,
-  fetchParkingPassByEmployee,
+  fetchParkingPassesByEmployee,
   submitVehicleParkingRequest,
   approveParkingPassRequest,
   rejectParkingPassRequest,
@@ -58,10 +58,27 @@ export default function ParkingPage() {
   const [authLoading, setAuthLoading] = useState(false)
   const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(null)
 
-  // Current Employee's Vehicle Parking Pass Record from Database
-  const [employeePass, setEmployeePass] = useState<ParkingPass | null>(null)
+  // Current Employee's Vehicle Parking Pass Records from Database (supports multiple vehicles: Bike + Car)
+  const [employeePasses, setEmployeePasses] = useState<ParkingPass[]>([])
+  const [selectedPassId, setSelectedPassId] = useState<string | null>(null)
   const [passLoading, setPassLoading] = useState(false)
   const [passQrImgUrl, setPassQrImgUrl] = useState('')
+
+  const employeePass = useMemo(() => {
+    if (employeePasses.length === 0) return null
+    if (selectedPassId) {
+      const explicit = employeePasses.find((p) => p.id === selectedPassId)
+      if (explicit) return explicit
+    }
+    return employeePasses.find((p) => p.status === 'Approved') || employeePasses[0] || null
+  }, [employeePasses, selectedPassId])
+
+  const updateSingleEmployeePass = (updated: ParkingPass) => {
+    setEmployeePasses((prev) => {
+      const exists = prev.some((p) => p.id === updated.id)
+      return exists ? prev.map((p) => (p.id === updated.id ? updated : p)) : [updated, ...prev]
+    })
+  }
 
   // Determine active personnel context
   const activeEmployee = currentEmployee || authEmployee
@@ -191,18 +208,34 @@ export default function ParkingPage() {
     // Check if employee is logged in through main auth or previous parking session
     if (authEmployee) {
       setCurrentEmployee(authEmployee)
-      loadEmployeePass(authEmployee.email, authEmployee.employee_code || undefined)
+      loadEmployeePass(authEmployee.email, authEmployee.employee_code || undefined, authEmployee.id)
     } else {
       const saved = localStorage.getItem('oklut_parking_employee')
       if (saved) {
         try {
           const emp = JSON.parse(saved)
           setCurrentEmployee(emp)
-          loadEmployeePass(emp.email, emp.employee_code || undefined)
+          loadEmployeePass(emp.email, emp.employee_code || undefined, emp.id)
         } catch {}
       }
     }
   }, [authEmployee])
+
+  // Keep employee pass status synced from Supabase on window focus/tab change so HR approvals never revert
+  useEffect(() => {
+    const emp = currentEmployee || authEmployee
+    if (!emp?.email) return
+    const handleSync = () => {
+      if (document.visibilityState === 'hidden') return
+      void loadEmployeePass(emp.email, emp.employee_code || undefined, emp.id)
+    }
+    window.addEventListener('focus', handleSync)
+    document.addEventListener('visibilitychange', handleSync)
+    return () => {
+      window.removeEventListener('focus', handleSync)
+      document.removeEventListener('visibilitychange', handleSync)
+    }
+  }, [currentEmployee, authEmployee])
 
   // Load All Passes strictly for HR & Admin only
   const loadAllPasses = async (showToast = false) => {
@@ -215,7 +248,7 @@ export default function ParkingPage() {
       const data = await fetchAllParkingPasses()
       setAllPasses(data)
       if (activeEmployee) {
-        await loadEmployeePass(activeEmployee.email, activeEmployee.employee_code || undefined)
+        await loadEmployeePass(activeEmployee.email, activeEmployee.employee_code || undefined, activeEmployee.id)
       }
       if (showToast) {
         toast.success(`Vehicle pass queue refreshed (${data.length} ${data.length === 1 ? 'record' : 'records'})`)
@@ -238,12 +271,17 @@ export default function ParkingPage() {
     }
   }, [isHROrAdmin])
 
-  // Load Employee's pass from DB
-  const loadEmployeePass = async (email: string, employeeCode?: string) => {
+  // Load Employee's passes from DB (all registered vehicles: 2-Wheeler & 4-Wheeler)
+  const loadEmployeePass = async (email: string, employeeCode?: string, employeeId?: string) => {
     setPassLoading(true)
     try {
-      const pass = await fetchParkingPassByEmployee(email, employeeCode)
-      setEmployeePass(pass)
+      const passes = await fetchParkingPassesByEmployee(email, employeeCode, employeeId)
+      setEmployeePasses(passes)
+      setSelectedPassId((prevId) => {
+        if (prevId && passes.some((p) => p.id === prevId)) return prevId
+        const approved = passes.find((p) => p.status === 'Approved')
+        return approved?.id || passes[0]?.id || null
+      })
     } catch (e) {
       console.error(e)
     } finally {
@@ -302,8 +340,8 @@ export default function ParkingPage() {
       localStorage.setItem('oklut_parking_employee', JSON.stringify(emp))
       toast.success(`Welcome ${emp.first_name}! Logged into Parking Portal.`)
 
-      // Fetch their parking pass from DB
-      await loadEmployeePass(emp.email, emp.employee_code)
+      // Fetch their parking passes from DB
+      await loadEmployeePass(emp.email, emp.employee_code, emp.id)
     } catch (err: any) {
       console.error('Parking login error:', err)
       toast.error('Authentication failed: ' + (err.message || 'Please check your connection'))
@@ -325,7 +363,8 @@ export default function ParkingPage() {
   // Sign out of current pass session
   const handleSignOutPass = () => {
     setCurrentEmployee(null)
-    setEmployeePass(null)
+    setEmployeePasses([])
+    setSelectedPassId(null)
     localStorage.removeItem('oklut_parking_employee')
     toast.info('Signed out of parking pass session.')
   }
@@ -411,12 +450,18 @@ export default function ParkingPage() {
         emergency_phone: emergencyPhone.trim() || undefined,
       })
 
-      setEmployeePass(savedPass)
+      setEmployeePasses((prev) => [savedPass, ...prev.filter((p) => p.id !== savedPass.id)])
+      // Keep an existing Approved QR pass visible on My Parking Pass if they already have one; otherwise select the new request
+      setSelectedPassId((prevId) => {
+        const hasApproved = employeePasses.some((p) => p.status === 'Approved')
+        if (hasApproved && isHROrAdmin) return prevId
+        return savedPass.id
+      })
       if (isHROrAdmin) {
         loadAllPasses()
       }
       toast.success('Vehicle registration request submitted to HR & Admin! Awaiting review.')
-      setActiveTab(isHROrAdmin ? 'pass' : 'status')
+      setActiveTab('status')
       setVNumber('')
       setVModel('')
       setLicenseNumber('')
@@ -487,8 +532,13 @@ export default function ParkingPage() {
       loadAllPasses()
 
       // If viewing own pass, update state
-      if (currentEmployee && currentEmployee.id === updated.employee_id) {
-        setEmployeePass(updated)
+      if (
+        currentEmployee &&
+        (currentEmployee.id === updated.employee_id ||
+          currentEmployee.email?.toLowerCase() === updated.employee_email?.toLowerCase())
+      ) {
+        updateSingleEmployeePass(updated)
+        setSelectedPassId(updated.id)
       }
     } catch (err: any) {
       toast.error('Failed to approve request: ' + (err.message || 'Error occurred'))
@@ -523,8 +573,16 @@ export default function ParkingPage() {
       setRejectionReason('')
       loadAllPasses()
 
-      if (currentEmployee && currentEmployee.id === updated.employee_id) {
-        setEmployeePass(updated)
+      if (
+        currentEmployee &&
+        (currentEmployee.id === updated.employee_id ||
+          currentEmployee.email?.toLowerCase() === updated.employee_email?.toLowerCase())
+      ) {
+        updateSingleEmployeePass(updated)
+        setSelectedPassId((prevId) => {
+          const otherApproved = employeePasses.find((p) => p.id !== updated.id && p.status === 'Approved')
+          return otherApproved ? otherApproved.id : prevId || updated.id
+        })
       }
     } catch (err: any) {
       toast.error('Failed to reject: ' + (err.message || 'Error occurred'))
@@ -539,17 +597,13 @@ export default function ParkingPage() {
     const now = new Date().toISOString()
     try {
       const updated = await toggleGateCheckIn(employeePass.id, false)
-      setEmployeePass((prev) =>
-        prev
-          ? {
-              ...prev,
-              ...(updated || {}),
-              is_checked_in: false,
-              last_check_out: now,
-              updated_at: now,
-            }
-          : null
-      )
+      updateSingleEmployeePass({
+        ...employeePass,
+        ...(updated || {}),
+        is_checked_in: false,
+        last_check_out: now,
+        updated_at: now,
+      })
       toast.info('Gate Exit (Departure) recorded. Drive safely!')
       await loadAllPasses(false)
     } catch (err: any) {
@@ -564,17 +618,13 @@ export default function ParkingPage() {
     const now = new Date().toISOString()
     try {
       const updated = await toggleGateCheckIn(employeePass.id, true)
-      setEmployeePass((prev) =>
-        prev
-          ? {
-              ...prev,
-              ...(updated || {}),
-              is_checked_in: true,
-              last_check_in: now,
-              updated_at: now,
-            }
-          : null
-      )
+      updateSingleEmployeePass({
+        ...employeePass,
+        ...(updated || {}),
+        is_checked_in: true,
+        last_check_in: now,
+        updated_at: now,
+      })
       toast.success(`Gate Entry recorded! Welcome to ${employeePass.allocated_slot}.`)
       await loadAllPasses(false)
     } catch (err: any) {
@@ -610,16 +660,12 @@ export default function ParkingPage() {
         (currentEmployee.email.toLowerCase() === pass.employee_email.toLowerCase() ||
           currentEmployee.employee_code === pass.employee_code)
       ) {
-        setEmployeePass((prev) =>
-          prev && prev.id === pass.id
-            ? {
-                ...prev,
-                is_checked_in: nextState,
-                ...(nextState ? { last_check_in: now } : { last_check_out: now }),
-                updated_at: now,
-              }
-            : prev
-        )
+        updateSingleEmployeePass({
+          ...pass,
+          is_checked_in: nextState,
+          ...(nextState ? { last_check_in: now } : { last_check_out: now }),
+          updated_at: now,
+        })
       }
       if (nextState) {
         toast.success(`Gate Entry recorded for ${pass.employee_name} (${pass.vehicle_number})`)
@@ -867,22 +913,20 @@ export default function ParkingPage() {
               <TabsTrigger value="pass" className="rounded-lg px-3.5 py-2 text-xs font-semibold">
                 <Car className="mr-1.5 h-3.5 w-3.5" /> My Parking Pass
               </TabsTrigger>
-              {!isHROrAdmin && (
-                <TabsTrigger value="status" className="rounded-lg px-3.5 py-2 text-xs font-semibold relative">
-                  <FileCheck className="mr-1.5 h-3.5 w-3.5" /> My Approval Status
-                  {employeePass && (
-                    <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
-                      employeePass.status === 'Approved'
-                        ? 'bg-emerald-500'
-                        : employeePass.status === 'Pending'
-                        ? 'bg-amber-500'
-                        : 'bg-rose-500'
-                    }`}>
-                      {employeePass.status}
-                    </span>
-                  )}
-                </TabsTrigger>
-              )}
+              <TabsTrigger value="status" className="rounded-lg px-3.5 py-2 text-xs font-semibold relative">
+                <FileCheck className="mr-1.5 h-3.5 w-3.5" /> My Approval Status
+                {employeePass && (
+                  <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white ${
+                    employeePass.status === 'Approved'
+                      ? 'bg-emerald-500'
+                      : employeePass.status === 'Pending'
+                      ? 'bg-amber-500'
+                      : 'bg-rose-500'
+                  }`}>
+                    {employeePass.status}
+                  </span>
+                )}
+              </TabsTrigger>
               <TabsTrigger value="request" className="rounded-lg px-3.5 py-2 text-xs font-semibold">
                 <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Vehicle Request
               </TabsTrigger>
@@ -982,6 +1026,55 @@ export default function ParkingPage() {
             ) : (
               /* LOGGED IN EMPLOYEE PASS DASHBOARD */
               <div className="max-w-2xl mx-auto space-y-6 pt-2">
+                {/* MULTI-VEHICLE SWITCHER (Shows all registered vehicles: e.g. Bike + Car, Approved + Rejected/Pending) */}
+                {employeePasses.length > 1 && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                        <Car className="h-3.5 w-3.5 text-indigo-600" /> My Registered Vehicles ({employeePasses.length})
+                      </span>
+                      <span className="text-[11px] text-slate-500">Select a vehicle to view its QR pass or status</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {employeePasses.map((vp) => {
+                        const isSelected = employeePass?.id === vp.id
+                        return (
+                          <button
+                            key={vp.id}
+                            type="button"
+                            onClick={() => setSelectedPassId(vp.id)}
+                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span>{vp.vehicle_type}</span>
+                            <span className="font-mono text-[11px] opacity-90">({vp.vehicle_number})</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                vp.status === 'Approved'
+                                  ? isSelected
+                                    ? 'bg-emerald-400/25 text-white'
+                                    : 'bg-emerald-100 text-emerald-700'
+                                  : vp.status === 'Pending'
+                                  ? isSelected
+                                    ? 'bg-amber-400/25 text-white'
+                                    : 'bg-amber-100 text-amber-700'
+                                  : isSelected
+                                  ? 'bg-rose-400/25 text-white'
+                                  : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {vp.status}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* CASE 1: APPROVED VEHICLE PASS */}
                 {employeePass && employeePass.status === 'Approved' && (
                   <Card className="border border-slate-200/80 shadow-lg rounded-2xl overflow-hidden bg-white">
@@ -1221,11 +1314,56 @@ export default function ParkingPage() {
           </TabsContent>
 
           {/* ============================================================== */}
-          {/* TAB: EMPLOYEE OWN APPROVAL STATUS (EMPLOYEE ONLY)               */}
+          {/* TAB: EMPLOYEE OWN APPROVAL STATUS                               */}
           {/* ============================================================== */}
-          {!isHROrAdmin && (
-            <TabsContent value="status">
+          <TabsContent value="status">
               <div className="max-w-2xl mx-auto space-y-6 pt-2">
+                {employeePasses.length > 1 && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                        <Car className="h-3.5 w-3.5 text-indigo-600" /> Select Vehicle Application ({employeePasses.length})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {employeePasses.map((vp) => {
+                        const isSelected = employeePass?.id === vp.id
+                        return (
+                          <button
+                            key={vp.id}
+                            type="button"
+                            onClick={() => setSelectedPassId(vp.id)}
+                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span>{vp.vehicle_type}</span>
+                            <span className="font-mono text-[11px] opacity-90">({vp.vehicle_number})</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                vp.status === 'Approved'
+                                  ? isSelected
+                                    ? 'bg-emerald-400/25 text-white'
+                                    : 'bg-emerald-100 text-emerald-700'
+                                  : vp.status === 'Pending'
+                                  ? isSelected
+                                    ? 'bg-amber-400/25 text-white'
+                                    : 'bg-amber-100 text-amber-700'
+                                  : isSelected
+                                  ? 'bg-rose-400/25 text-white'
+                                  : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {vp.status}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
                 <Card className="border border-slate-200/80 shadow-md rounded-2xl overflow-hidden bg-white">
                   <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div className="space-y-1">
@@ -1532,7 +1670,6 @@ export default function ParkingPage() {
                 </Card>
               </div>
             </TabsContent>
-          )}
 
           {/* ============================================================== */}
           {/* TAB 2: EMPLOYEE VEHICLE REGISTRATION REQUEST SECTOR             */}

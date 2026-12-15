@@ -63,6 +63,8 @@ import {
   DOCUMENT_FORMAT_TYPES,
   isVideoFile,
   detectDocumentFormatFromFile,
+  getAcceptForDocType,
+  validateFileMatchesDocType,
   groupDocumentsByProject,
   filterProjectGroups,
   filterVisibleDocuments,
@@ -128,11 +130,13 @@ async function triggerFileDownload(fileUrl: string, docName?: string) {
 function DocumentCard({
   doc,
   showEmployee,
+  showProject,
   canDelete = true,
   onDelete,
 }: {
   doc: Document
   showEmployee?: boolean
+  showProject?: boolean
   canDelete?: boolean
   onDelete: (id: string) => void
 }) {
@@ -140,6 +144,18 @@ function DocumentCard({
 
   return (
     <div className="group relative flex flex-col rounded-xl border bg-card p-4 shadow-sm transition-all hover:shadow-md hover:border-primary/30">
+      {/* Optional project tag in All Files view */}
+      {showProject && (doc.project_code || doc.project_name) && (
+        <div className="mb-2.5 flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 border border-indigo-200 max-w-full truncate">
+            <Briefcase className="h-2.5 w-2.5 shrink-0" />
+            {doc.project_code ? <span className="font-mono">{doc.project_code.toUpperCase()}</span> : null}
+            {doc.project_code && doc.project_name ? <span>·</span> : null}
+            {doc.project_name ? <span className="truncate">{doc.project_name}</span> : null}
+          </span>
+        </div>
+      )}
+
       {/* File icon + name */}
       <div className="mb-3 flex items-start gap-3">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-100 text-indigo-600">
@@ -440,6 +456,7 @@ function UploadDialog({
   const [docType, setDocType] = useState('')
   const [ownerId, setOwnerId] = useState(defaultEmployeeId)
   const [file, setFile] = useState<File | null>(null)
+  const [formatError, setFormatError] = useState<string | null>(null)
   const [projectId, setProjectId] = useState(defaultProjectId ?? '__none__')
   const isProjectMode = projectId && projectId !== '__none__'
 
@@ -451,6 +468,7 @@ function UploadDialog({
       setName('')
       setDocType('')
       setFile(null)
+      setFormatError(null)
     }
   }, [open, defaultEmployeeId, defaultProjectId])
 
@@ -467,6 +485,13 @@ function UploadDialog({
       toast.error('Video files are not allowed. Please upload PDF, Image, Word, or Excel files.')
       return
     }
+    const fmtMismatch = validateFileMatchesDocType(file, docType)
+    if (fmtMismatch) {
+      setFormatError(fmtMismatch)
+      toast.error(fmtMismatch)
+      return
+    }
+    setFormatError(null)
 
     await onSubmit({
       employee_id: ownerId,
@@ -529,7 +554,22 @@ function UploadDialog({
           {/* Doc type (File Format) */}
           <div className="space-y-2">
             <Label>Document Type (File Format)</Label>
-            <Select value={docType || '__none__'} onValueChange={(v) => setDocType(v === '__none__' ? '' : v)}>
+            <Select
+              value={docType || '__none__'}
+              onValueChange={(v) => {
+                const nextType = v === '__none__' ? '' : v
+                setDocType(nextType)
+                if (file) {
+                  const mismatch = validateFileMatchesDocType(file, nextType)
+                  setFormatError(mismatch)
+                  if (mismatch) {
+                    toast.error(mismatch)
+                  }
+                } else {
+                  setFormatError(null)
+                }
+              }}
+            >
               <SelectTrigger id="upload-doc-type">
                 <SelectValue placeholder="Select format (Word, Excel, PDF...)" />
               </SelectTrigger>
@@ -568,8 +608,8 @@ function UploadDialog({
             <Input
               id="upload-file-input"
               type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt"
-              required
+              accept={getAcceptForDocType(docType)}
+              required={!file}
               onChange={(e) => {
                 const picked = e.target.files?.[0] ?? null
                 if (picked && isVideoFile(picked)) {
@@ -578,6 +618,17 @@ function UploadDialog({
                   setFile(null)
                   return
                 }
+                if (picked && docType) {
+                  const mismatch = validateFileMatchesDocType(picked, docType)
+                  if (mismatch) {
+                    setFormatError(mismatch)
+                    toast.error(mismatch)
+                    e.target.value = ''
+                    setFile(null)
+                    return
+                  }
+                }
+                setFormatError(null)
                 setFile(picked)
                 if (picked) {
                   if (!name.trim()) {
@@ -602,7 +653,12 @@ function UploadDialog({
               }}
               className="cursor-pointer"
             />
-            {file && (
+            {formatError && (
+              <p className="text-xs font-medium text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2.5 py-1.5">
+                {formatError}
+              </p>
+            )}
+            {file && !formatError && (
               <p className="text-xs text-muted-foreground">
                 Selected: <strong>{file.name}</strong> ({formatFileSize(file.size)})
               </p>
@@ -710,7 +766,8 @@ export default function DocumentsPage() {
     project_name?: string
   }) => {
     const { supabase } = await import('@/lib/supabase')
-    const path = `documents/${values.employee_id}/${Date.now()}-${values.file.name}`
+    const safeFileName = values.file.name.replace(/[^\x20-\x7E]/g, '-').replace(/[^a-zA-Z0-9._-]/g, '_')
+    const path = `documents/${values.employee_id}/${Date.now()}-${safeFileName}`
     const { data, error } = await supabase.storage.from('documents').upload(path, values.file)
     if (error) { toast.error('File upload failed: ' + error.message); return }
 
@@ -933,50 +990,91 @@ export default function DocumentsPage() {
       )}
 
       {/* All Documents View */}
-      {!isLoading && viewMode === 'all' && (
-        <div className="space-y-4">
-          {visibleDocs.length === 0 ? (
-            <EmptyState
-              title="No documents"
-              description="Upload your first document to get started."
-              icon={FolderOpen}
-            />
-          ) : (
-            <>
-              <div className="flex items-center gap-2">
-                <FileStack className="h-4 w-4 text-muted-foreground" />
-                <h2 className="text-sm font-semibold text-foreground">All Documents</h2>
-                <span className="text-xs text-muted-foreground">({visibleDocs.length})</span>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {visibleDocs
-                  .filter((d) => {
-                    if (searchQuery) {
-                      const q = searchQuery.toLowerCase()
-                      return (
-                        d.name.toLowerCase().includes(q) ||
-                        d.doc_type?.toLowerCase().includes(q) ||
-                        d.project_code?.toLowerCase().includes(q) ||
-                        d.project_name?.toLowerCase().includes(q) ||
-                        `${d.employee?.first_name} ${d.employee?.last_name}`.toLowerCase().includes(q)
-                      )
-                    }
-                    return true
-                  })
-                  .map((doc) => (
-                    <DocumentCard
-                      key={doc.id}
-                      doc={doc}
-                      showEmployee={isManager || Boolean(doc.project_id)}
-                      canDelete={isManager || doc.employee_id === employee?.id}
-                      onDelete={(id) => del.mutate(id)}
-                    />
-                  ))}
-              </div>
-            </>
-          )}
-        </div>
-      )}
+      {!isLoading && viewMode === 'all' && (() => {
+        const allProjectDocs = projectGroups
+          .filter((g) => selectedCode === 'all' || g.projectCode.toLowerCase() === selectedCode.toLowerCase())
+          .flatMap((g) => g.documents)
+
+        const matchesDocQuery = (d: Document) => {
+          if (!searchQuery) return true
+          const q = searchQuery.toLowerCase()
+          return Boolean(
+            d.name.toLowerCase().includes(q) ||
+            d.doc_type?.toLowerCase().includes(q) ||
+            d.project_code?.toLowerCase().includes(q) ||
+            d.project_name?.toLowerCase().includes(q) ||
+            `${d.employee?.first_name ?? ''} ${d.employee?.last_name ?? ''}`.toLowerCase().includes(q)
+          )
+        }
+
+        const filteredAllProjectDocs = allProjectDocs.filter(matchesDocQuery)
+        const filteredAllGeneralDocs =
+          selectedCode === 'all' ? generalDocuments.filter(matchesDocQuery) : []
+        const totalAllCount = filteredAllProjectDocs.length + filteredAllGeneralDocs.length
+
+        return (
+          <div className="space-y-6">
+            {totalAllCount === 0 ? (
+              <EmptyState
+                title="No documents"
+                description="Upload your first document to get started."
+                icon={FolderOpen}
+              />
+            ) : (
+              <>
+                <div className="flex items-center gap-2">
+                  <FileStack className="h-4 w-4 text-muted-foreground" />
+                  <h2 className="text-sm font-semibold text-foreground">All Documents</h2>
+                  <span className="text-xs text-muted-foreground">({totalAllCount})</span>
+                </div>
+
+                {filteredAllProjectDocs.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <Briefcase className="h-4 w-4 text-indigo-500" />
+                      <h3 className="text-sm font-semibold text-foreground">Project Files</h3>
+                      <span className="text-xs text-muted-foreground">({filteredAllProjectDocs.length})</span>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {filteredAllProjectDocs.map((doc) => (
+                        <DocumentCard
+                          key={doc.id}
+                          doc={doc}
+                          showProject={true}
+                          showEmployee={true}
+                          canDelete={isManager || doc.employee_id === employee?.id}
+                          onDelete={(id) => del.mutate(id)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {filteredAllGeneralDocs.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-muted-foreground" />
+                      <h3 className="text-sm font-semibold text-foreground">General Documents</h3>
+                      <span className="text-xs text-muted-foreground">({filteredAllGeneralDocs.length})</span>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {filteredAllGeneralDocs.map((doc) => (
+                        <DocumentCard
+                          key={doc.id}
+                          doc={doc}
+                          showEmployee={isManager}
+                          canDelete={isManager || doc.employee_id === employee?.id}
+                          onDelete={(id) => del.mutate(id)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )
+      })()}
 
       {/* Upload Dialog */}
       <UploadDialog
@@ -985,7 +1083,7 @@ export default function DocumentsPage() {
         isManager={isManager}
         employees={employees}
         projects={myProjects}
-        defaultEmployeeId={employee?.id ?? ''}
+        defaultEmployeeId={employees.some((e) => e.id === employee?.id) ? (employee?.id ?? '') : ''}
         defaultProjectId={prefilledProjectId}
         defaultProjectCode={prefilledProjectCode}
         defaultProjectName={prefilledProjectName}

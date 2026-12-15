@@ -14,6 +14,7 @@ import {
   ChevronUp,
   Eye,
   FileText,
+  Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -38,6 +39,7 @@ import {
   useApplyLeave,
   useReviewLeave,
   useCancelLeave,
+  useDeleteLeaveRequest,
 } from '@/hooks/use-queries'
 import type { LeaveRequest } from '@/hooks/use-queries'
 import { getHalfDayDetails } from '@/lib/api/attendance'
@@ -376,9 +378,11 @@ function ManagerLeave() {
   const [search, setSearch] = useState('')
   const { data: requests = [], isLoading, isError, refetch } = useLeaveRequests({ status: status !== 'all' ? status : undefined })
   const review = useReviewLeave()
+  const deleteLeave = useDeleteLeaveRequest()
   const [page, setPage] = useState(1)
   const [expandedReasons, setExpandedReasons] = useState<Record<string, boolean>>({})
   const [selectedLeaveDetail, setSelectedLeaveDetail] = useState<LeaveRequest | null>(null)
+  const [leaveToDelete, setLeaveToDelete] = useState<LeaveRequest | null>(null)
 
   const toggleExpandReason = (id: string) => {
     setExpandedReasons((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -454,14 +458,14 @@ function ManagerLeave() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
-                    <th className="px-4 py-3.5">Employee</th>
-                    <th className="px-4 py-3.5">Department</th>
-                    <th className="px-4 py-3.5">Leave Type</th>
-                    <th className="px-4 py-3.5">Dates & Duration</th>
-                    <th className="px-4 py-3.5">Reason</th>
-                    <th className="px-4 py-3.5">Applied At</th>
-                    <th className="px-4 py-3.5">Status</th>
-                    <th className="px-4 py-3.5 text-right">Approval Action</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Employee</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Department</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Leave Type</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Dates & Duration</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Reason</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Applied At</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
+                    <th className="px-4 py-3.5 text-right whitespace-nowrap">Approval Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -476,22 +480,22 @@ function ManagerLeave() {
 
                     return (
                       <tr key={r.id} className="border-b last:border-0 hover:bg-muted/20 transition-colors">
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 align-middle">
                           <div className="flex items-center gap-2">
-                            <div className="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs">
+                            <div className="h-8 w-8 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs">
                               {r.employee?.first_name?.[0]}{r.employee?.last_name?.[0]}
                             </div>
-                            <div>
-                              <p className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 flex items-center gap-1.5 whitespace-nowrap">
                                 {r.employee?.first_name} {r.employee?.last_name}
                                 {isSelfRequest && <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-normal">(You)</span>}
                               </p>
-                              <p className="text-xs text-muted-foreground">{r.employee?.employee_code ?? 'EMP'}</p>
+                              <p className="text-xs text-muted-foreground whitespace-nowrap">{r.employee?.employee_code ?? 'EMP'}</p>
                             </div>
                           </div>
                         </td>
 
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 align-middle whitespace-nowrap">
                           {isHrApplicant ? (
                             <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 font-semibold text-[11px]">
                               HR Department
@@ -503,36 +507,41 @@ function ManagerLeave() {
                           )}
                         </td>
 
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 align-middle whitespace-nowrap">
                           <span className="font-medium text-slate-800">{r.leave_type?.name}</span>
                           <p className="text-[10px] text-muted-foreground">{r.leave_type?.is_paid ? 'Paid' : 'Unpaid'}</p>
                         </td>
 
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-medium text-slate-800">
-                              {formatDate(r.start_date)}
-                              {r.start_date !== r.end_date && ` → ${formatDate(r.end_date)}`}
-                            </span>
+                        <td className="px-4 py-3 align-middle min-w-[215px]">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1.5 whitespace-nowrap font-medium text-slate-800">
+                              <span>{formatDate(r.start_date)}</span>
+                              {r.start_date !== r.end_date && (
+                                <>
+                                  <span className="text-slate-400">→</span>
+                                  <span>{formatDate(r.end_date)}</span>
+                                </>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 whitespace-nowrap">
+                              <span className="text-xs font-semibold text-indigo-600">
+                                {r.days} day{r.days === 1 ? '' : 's'}
+                              </span>
+                              {halfDay.isHalfDay && (
+                                <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-blue-50 text-blue-700 border-blue-200 font-semibold whitespace-nowrap">
+                                  Half Day
+                                </Badge>
+                              )}
+                            </div>
                             {halfDay.isHalfDay && (
-                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-blue-50 text-blue-700 border-blue-200 font-semibold">
-                                Half Day
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="text-xs font-semibold text-indigo-600">
-                              {r.days} day{r.days === 1 ? '' : 's'}
-                            </span>
-                            {halfDay.isHalfDay && (
-                              <span className="text-[11px] text-slate-600 font-mono bg-slate-100 px-1.5 py-0.5 rounded">
+                              <span className="inline-flex w-fit items-center text-[11px] text-slate-600 font-mono bg-slate-100 px-2 py-0.5 rounded whitespace-nowrap">
                                 {halfDay.sessionLabel}: {halfDay.timing}
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="px-4 py-3 min-w-[220px] max-w-[320px]">
+                        <td className="px-4 py-3 align-middle min-w-[200px] max-w-[300px]">
                           {!r.reason ? (
                             <span className="text-xs text-muted-foreground italic">No reason stated</span>
                           ) : (
@@ -579,15 +588,15 @@ function ManagerLeave() {
                           )}
                         </td>
 
-                        <td className="px-4 py-3 text-xs text-muted-foreground">
+                        <td className="px-4 py-3 align-middle text-xs text-muted-foreground whitespace-nowrap">
                           {formatDateTime(r.applied_at)}
                         </td>
 
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 align-middle whitespace-nowrap">
                           <StatusPill status={r.status ?? 'pending'} />
                         </td>
 
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
                             {r.status === 'pending' ? (
                               isSelfRequest && !isAdmin ? (
@@ -619,12 +628,22 @@ function ManagerLeave() {
                                 </>
                               )
                             ) : r.status === 'cancelled' ? (
-                              <span className="text-xs text-muted-foreground italic">Cancelled by User</span>
+                              <span className="text-xs text-muted-foreground italic mr-1">Cancelled by User</span>
                             ) : (
-                              <span className="text-xs text-slate-500 font-medium">
+                              <span className="text-xs text-slate-500 font-medium mr-1">
                                 {r.status === 'approved' ? '✓ Approved' : '✕ Rejected'}
                               </span>
                             )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 px-2.5 text-xs font-semibold text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                              title="Delete Leave Request"
+                              onClick={() => setLeaveToDelete(r)}
+                              disabled={deleteLeave.isPending}
+                            >
+                              <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -753,6 +772,57 @@ function ManagerLeave() {
             )}
             <Button variant="outline" size="sm" onClick={() => setSelectedLeaveDetail(null)}>
               Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Leave Confirmation Dialog */}
+      <Dialog open={Boolean(leaveToDelete)} onOpenChange={(open) => !open && setLeaveToDelete(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Delete Leave Request
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Are you sure you want to permanently delete this leave request
+              {leaveToDelete?.employee ? ` for ${leaveToDelete.employee.first_name} ${leaveToDelete.employee.last_name}` : ''}?
+              This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setLeaveToDelete(null)}
+              disabled={deleteLeave.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleteLeave.isPending}
+              onClick={() => {
+                if (!leaveToDelete) return
+                deleteLeave.mutate(leaveToDelete.id, {
+                  onSuccess: () => {
+                    if (selectedLeaveDetail?.id === leaveToDelete.id) {
+                      setSelectedLeaveDetail(null)
+                    }
+                    setLeaveToDelete(null)
+                  },
+                })
+              }}
+            >
+              {deleteLeave.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              Delete
             </Button>
           </DialogFooter>
         </DialogContent>

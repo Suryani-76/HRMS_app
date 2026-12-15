@@ -31,7 +31,6 @@ import {
   User,
   Mail,
   MapPin,
-  Barcode,
   CheckCircle2,
   ArrowRight,
   ShieldCheck,
@@ -68,7 +67,6 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
   const [selectedItem, setSelectedItem] = useState<AllocatedLaptopItem | null>(null)
   const [selectedQrCode, setSelectedQrCode] = useState<string>('')
   const [qrCodeMap, setQrCodeMap] = useState<Record<string, string>>({})
-  const [barcodeViewMode, setBarcodeViewMode] = useState<'qr' | '1d'>('qr')
 
   const [scanModalOpen, setScanModalOpen] = useState(false)
   const [scanInput, setScanInput] = useState('')
@@ -352,7 +350,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
-      if (isInput && target !== scanInputRef.current) {
+      if (isInput) {
         return
       }
 
@@ -384,7 +382,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
     // Clear file input value so user can upload the same image again if re-attempting
     e.target.value = ''
 
-    const toastId = toast.loading('Analyzing image for QR code or barcode...')
+    const toastId = toast.loading('Analyzing image for QR code...')
 
     try {
       const detected = await decodeBarcodeOrQrFromBlob(file, allAllocations)
@@ -400,7 +398,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
     }
 
     toast.dismiss(toastId)
-    toast.error('No QR code or barcode detected in image. Please ensure the image is clear or type the code manually.')
+    toast.error('No QR code detected in image. Please ensure the image is clear or type the code manually.')
   }
 
   // Handle barcode scanner submission
@@ -427,7 +425,9 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
       const isMyMail = myEmail && (rawLower === myEmail || (parsedQr.employeeEmail && parsedQr.employeeEmail.toLowerCase() === myEmail))
 
       if (!myItem || (!isMyLp && !isMyEmp && !isMyMail)) {
-        toast.error('Access restricted. Employees are only permitted to view their own assigned hardware QR code.')
+        toast.error('Access restricted. Employees are only permitted to view their own assigned hardware QR code.', {
+          id: 'barcode-tab-restricted',
+        })
         return
       }
     }
@@ -586,7 +586,9 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
     }
 
     if (!found) {
-      toast.error(`No employee allocation found for "${raw}". Please enter a complete valid Laptop ID or Employee ID.`)
+      toast.error(`No employee allocation found for "${raw}". Please enter a complete valid Laptop ID or Employee ID.`, {
+        id: 'barcode-tab-not-found',
+      })
       return
     }
 
@@ -892,7 +894,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
                 </Button>
                 <label
                   className="cursor-pointer inline-flex items-center justify-center text-xs h-11 px-3.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 bg-white shadow-xs"
-                  title="Upload QR Code or Barcode image"
+                  title="Upload QR Code image"
                 >
                   <Upload className="h-4 w-4 text-indigo-600" />
                   <input
@@ -1113,10 +1115,10 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-indigo-950">
                 <QrCode className="h-5 w-5 text-indigo-600" />
-                Scan or Enter Laptop QR Code / Barcode
+                Scan or Enter Laptop QR Code
               </DialogTitle>
               <DialogDescription>
-                Upload a QR code image, use a barcode scanner, or enter the Laptop ID (e.g. <code>LP-2026-136</code>).
+                Upload a QR code image, use a QR scanner, or enter the Laptop ID (e.g. <code>LP-2026-136</code>).
               </DialogDescription>
             </DialogHeader>
 
@@ -1237,83 +1239,43 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
             >
               {/* Centered QR Graphic for Phone / Google Lens Scanning */}
               <div className="rounded-2xl border-2 border-indigo-200/90 bg-slate-50/90 p-4 sm:p-5 text-center space-y-3 shadow-inner">
-                {/* Mode Selector */}
-                <div className="flex items-center justify-center gap-1 bg-white p-1 rounded-xl border border-slate-200 max-w-xs mx-auto shadow-xs">
-                  <button
-                    type="button"
-                    onClick={() => setBarcodeViewMode('qr')}
-                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      barcodeViewMode === 'qr'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <QrCode className="h-3.5 w-3.5" /> Scannable QR Code
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBarcodeViewMode('1d')}
-                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                      barcodeViewMode === '1d'
-                        ? 'bg-indigo-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Barcode className="h-3.5 w-3.5" /> 1D Barcode
-                  </button>
+                <div className="inline-flex items-center justify-center gap-1.5 bg-indigo-600 text-white py-1.5 px-4 rounded-xl text-xs font-bold shadow-xs">
+                  <QrCode className="h-3.5 w-3.5" /> Scannable QR Code
                 </div>
 
-                {barcodeViewMode === 'qr' ? (
-                  <div className="space-y-3">
-                    <div className="bg-white p-3.5 rounded-2xl border-2 border-indigo-200/80 inline-block shadow-md">
-                      {selectedQrCode ? (
-                        <img
-                          src={selectedQrCode}
-                          alt="Full Asset Details QR Code"
-                          className="h-48 w-48 object-contain mx-auto"
-                        />
-                      ) : (
-                        <div className="h-48 w-48 flex items-center justify-center text-xs text-slate-400">
-                          Generating QR Code...
-                        </div>
-                      )}
-                    </div>
-                    <div className="space-y-1">
-                      <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold px-3 py-1 shadow-xs">
-                        📱 Point Phone Camera or Google Lens to Scan
-                      </Badge>
-                      <p className="text-[11px] text-slate-600 font-semibold">
-                        Scanning reveals: <strong>Laptop ID, Employee Name, Employee ID, Email &amp; Seating Number</strong>
-                      </p>
-                    </div>
-
-                    {/* Pre-formatted encoded contents preview */}
-                    <div className="rounded-xl bg-slate-900 text-slate-100 p-3 font-mono text-[11px] leading-relaxed text-left border border-slate-800 shadow-sm max-w-sm mx-auto">
-                      <div className="text-emerald-400 font-bold text-[10px] mb-1 flex items-center gap-1">
-                        <CheckCircle2 className="h-3 w-3" /> Scanned Output Preview:
-                      </div>
-                      <pre className="whitespace-pre-wrap font-mono text-[10.5px] leading-snug text-slate-200">
-                        {selectedItem.fullDetailsText}
-                      </pre>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="bg-white p-4 rounded-xl border border-slate-200 inline-block shadow-sm max-w-full overflow-x-auto">
+                <div className="space-y-3">
+                  <div className="bg-white p-3.5 rounded-2xl border-2 border-indigo-200/80 inline-block shadow-md">
+                    {selectedQrCode ? (
                       <img
-                        src={selectedItem.barcodeUrl}
-                        alt={selectedItem.laptopCode}
-                        className="mx-auto h-20 max-w-full object-contain"
+                        src={selectedQrCode}
+                        alt="Full Asset Details QR Code"
+                        className="h-48 w-48 object-contain mx-auto"
                       />
-                      <div className="font-mono text-[11px] font-bold text-slate-800 tracking-wider mt-1">
-                        {selectedItem.laptopCode} · {selectedItem.employee.first_name} {selectedItem.employee.last_name}
+                    ) : (
+                      <div className="h-48 w-48 flex items-center justify-center text-xs text-slate-400">
+                        Generating QR Code...
                       </div>
-                    </div>
-                    <p className="text-[11px] text-slate-600 font-medium">
-                      Code 128 Asset Barcode encoded with all employee &amp; seating details
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold px-3 py-1 shadow-xs">
+                      📱 Point Phone Camera or Google Lens to Scan
+                    </Badge>
+                    <p className="text-[11px] text-slate-600 font-semibold">
+                      Scanning reveals: <strong>Laptop ID, Employee Name, Employee ID, Email &amp; Seating Number</strong>
                     </p>
                   </div>
-                )}
+
+                  {/* Pre-formatted encoded contents preview */}
+                  <div className="rounded-xl bg-slate-900 text-slate-100 p-3 font-mono text-[11px] leading-relaxed text-left border border-slate-800 shadow-sm max-w-sm mx-auto">
+                    <div className="text-emerald-400 font-bold text-[10px] mb-1 flex items-center gap-1">
+                      <CheckCircle2 className="h-3 w-3" /> Scanned Output Preview:
+                    </div>
+                    <pre className="whitespace-pre-wrap font-mono text-[10.5px] leading-snug text-slate-200">
+                      {selectedItem.fullDetailsText}
+                    </pre>
+                  </div>
+                </div>
               </div>
 
               {/* 5 Requested Key Fields */}
@@ -1389,7 +1351,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
                   >
                     <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy Details
                   </Button>
-                  {selectedQrCode && (
+                  {selectedQrCode ? (
                     <a
                       href={selectedQrCode}
                       download={`QR-${selectedItem.laptopCode}.png`}
@@ -1398,7 +1360,7 @@ export function LaptopBarcodeTab({ employees, assets, isManager: _isManager }: L
                     >
                       <Download className="mr-1.5 h-3.5 w-3.5 text-indigo-600" /> Download QR
                     </a>
-                  )}
+                  ) : null}
                   <Link
                     to={`/verify-asset?code=${selectedItem.laptopCode}`}
                     target="_blank"

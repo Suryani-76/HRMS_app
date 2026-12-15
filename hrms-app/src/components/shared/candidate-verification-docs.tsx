@@ -39,6 +39,7 @@ import {
   type CandidateDocSubmission,
   getCandidateVerificationDocs,
   saveCandidateVerificationDocs,
+  cacheCandidateVerificationDocsLocal,
   updateCandidateDocVerification,
   verifyAllCandidateDocuments,
   clearAllCandidateDocuments,
@@ -497,13 +498,41 @@ export function CandidateDocumentUploadSection({
   const [customTitle, setCustomTitle] = useState('')
   const [customDesc, setCustomDesc] = useState('')
 
-  // Sync state if candidateId changes or external update fires
+  // Sync state if candidateId changes, remote DB has uploaded softcopies from another device, or external update fires
   useEffect(() => {
-    const handleUpdate = () => {
+    let isMounted = true
+    const loadFromDb = async () => {
+      try {
+        if (!candidateId) return
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidateId)
+        let q = supabase.from('candidates').select('notes')
+        if (isUuid) q = q.eq('id', candidateId)
+        else if (candidateEmail) q = q.ilike('email', candidateEmail)
+        else q = q.or(`temp_id.ilike.${candidateId},reference_id.ilike.${candidateId}`)
+        const { data } = await q.maybeSingle()
+        if (isMounted && data?.notes) {
+          const fresh = getCandidateVerificationDocs(candidateId, candidateEmail, isExperienced, data.notes)
+          if (fresh.documents.some((d) => !!d.fileName)) {
+            setSubmission(fresh)
+            cacheCandidateVerificationDocsLocal(candidateId, fresh, candidateEmail)
+          }
+        }
+      } catch {}
+    }
+    void loadFromDb()
+
+    const handleUpdate = (ev?: any) => {
+      if (ev?.detail?.submission && (ev.detail.candidateId === candidateId || ev.detail.email === candidateEmail)) {
+        setSubmission(ev.detail.submission)
+        return
+      }
       setSubmission(getCandidateVerificationDocs(candidateId, candidateEmail, isExperienced))
     }
     window.addEventListener('candidate-documents-updated', handleUpdate)
-    return () => window.removeEventListener('candidate-documents-updated', handleUpdate)
+    return () => {
+      isMounted = false
+      window.removeEventListener('candidate-documents-updated', handleUpdate)
+    }
   }, [candidateId, candidateEmail, isExperienced])
 
   const requiredDocs = submission.documents.filter((d) => d.required)
@@ -514,15 +543,15 @@ export function CandidateDocumentUploadSection({
 
   const handleFileSelect = async (docId: string, file: File) => {
     const docTitle = submission.documents.find((d) => d.id === docId)?.title || 'document'
-    const cleanCandId = candidateId || 'temp'
-    const ext = file.name.split('.').pop() || 'pdf'
+    const cleanCandId = (candidateId || 'temp').replace(/[^a-zA-Z0-9_-]/g, '_')
+    const ext = (file.name.split('.').pop() || 'pdf').replace(/[^a-zA-Z0-9]/g, '') || 'pdf'
     const storagePath = `${cleanCandId}/${docId}-${Date.now()}.${ext}`
 
     toast.loading(`Uploading ${file.name}...`, { id: `upload-${docId}` })
 
     let remoteFileUrl: string | undefined = undefined
 
-    // 1. Upload to Supabase Storage candidate-documents bucket
+    // 1. Upload to Supabase Storage (try candidate-documents -> documents -> CANDIDATE-DOCS for reliable cross-device URLs)
     try {
       const { data: uploadData, error: uploadErr } = await supabase.storage
         .from('candidate-documents')
@@ -536,17 +565,24 @@ export function CandidateDocumentUploadSection({
           .from('candidate-documents')
           .getPublicUrl(uploadData.path)
         remoteFileUrl = publicUrlData?.publicUrl
-      } else if (uploadErr) {
-        console.warn('Storage bucket candidate-documents upload warning, attempting CANDIDATE-DOCS:', uploadErr)
-        // Fallback check for case sensitivity
-        const { data: fallbackData } = await supabase.storage
-          .from('CANDIDATE-DOCS')
-          .upload(storagePath, file, { upsert: true })
-        if (fallbackData?.path) {
-          const { data: pUrl } = supabase.storage
-            .from('CANDIDATE-DOCS')
-            .getPublicUrl(fallbackData.path)
+      } else {
+        const docsPath = `candidate-docs/${storagePath}`
+        const { data: docsBucketData, error: docsBucketErr } = await supabase.storage
+          .from('documents')
+          .upload(docsPath, file, { cacheControl: '3600', upsert: true })
+        if (!docsBucketErr && docsBucketData?.path) {
+          const { data: pUrl } = supabase.storage.from('documents').getPublicUrl(docsBucketData.path)
           remoteFileUrl = pUrl?.publicUrl
+        } else {
+          const { data: fallbackData } = await supabase.storage
+            .from('CANDIDATE-DOCS')
+            .upload(storagePath, file, { upsert: true })
+          if (fallbackData?.path) {
+            const { data: pUrl } = supabase.storage
+              .from('CANDIDATE-DOCS')
+              .getPublicUrl(fallbackData.path)
+            remoteFileUrl = pUrl?.publicUrl
+          }
         }
       }
     } catch (sErr) {
@@ -1031,7 +1067,7 @@ export function CandidateDocumentsAdminViewer({
           }
           if (fresh.documents.some((d) => !!d.fileName) || fresh.status !== 'draft') {
             setSubmission(fresh)
-            saveCandidateVerificationDocs(candidateId, fresh, candidateEmail)
+            cacheCandidateVerificationDocsLocal(candidateId, fresh, candidateEmail)
           }
         }
       } catch (err) {

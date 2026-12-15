@@ -24,7 +24,7 @@ import { LocationDetailDialog } from '@/components/attendance/location-detail-di
 import { getStoredFaceProfile, type FaceVerificationResult, type FaceBiometricData } from '@/lib/face-biometrics'
 import {
   getCurrentGeoLocation,
-  getNetworkIpLocation,
+  startLiveGpsWatch,
   watchLocationPermission,
   parseGpsFromNotes,
   type GeoLocationData,
@@ -66,7 +66,7 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
   // Real-time GPS Location Tracking state
   const [currentLocation, setCurrentLocation] = useState<GeoLocationData | null>(null)
   const [locating, setLocating] = useState(false)
-  const [, setLocationError] = useState<string | null>(null)
+  const [locationError, setLocationError] = useState<string | null>(null)
   const [locationDialogOpen, setLocationDialogOpen] = useState(false)
   const [dialogLocation, setDialogLocation] = useState<any>(null)
   const [, setPermissionState] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown')
@@ -77,51 +77,58 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
     try {
       const loc = await getCurrentGeoLocation({ forceRefresh: manual })
       setCurrentLocation(loc)
-      window.dispatchEvent(new CustomEvent('oklut-gps-refreshed', { detail: loc }))
+      setLocationError(null)
       if (manual) {
         const distLabel = typeof loc.distanceFromOfficeMeters === 'number'
           ? ` (${loc.distanceFromOfficeMeters >= 1000 ? `${(loc.distanceFromOfficeMeters / 1000).toFixed(1)} km` : `${loc.distanceFromOfficeMeters}m`} from office)`
           : ''
         toast.success(
           loc.isOfficeLocation
-            ? `Location updated: Office Premises${distLabel}`
-            : `Location updated: WFH · ${loc.city || 'Outside Office'}${distLabel}`
+            ? `Live GPS verified: Office Premises${distLabel}`
+            : `Live GPS verified: WFH · ${loc.city || 'Outside Office'}${distLabel}`
         )
       }
     } catch (err: any) {
       console.warn('GPS location acquisition error:', err)
-      try {
-        const fallback = await getNetworkIpLocation(manual)
-        setCurrentLocation(fallback)
-        window.dispatchEvent(new CustomEvent('oklut-gps-refreshed', { detail: fallback }))
-        if (manual) {
-          toast.info(`Location updated via network fallback: ${fallback.workMode}`)
-        }
-      } catch {
-        setLocationError(err?.message || 'Unable to detect GPS position.')
-        if (manual) {
-          toast.error('Unable to refresh location. Please check browser location permissions.')
-        }
+      const msg = err?.message || 'Unable to detect live GPS position. Please allow Location access in your browser.'
+      setCurrentLocation(null)
+      setLocationError(msg)
+      if (manual) {
+        toast.error(msg)
       }
     } finally {
       setLocating(false)
     }
   }, [])
 
-  // Auto-acquire GPS position on card mount and watch permission status
+  // Auto-acquire live GPS position on card mount, keep live watchPosition active, and watch permission status
   useEffect(() => {
     refreshLocation()
+    const stopWatch = startLiveGpsWatch()
     const unwatch = watchLocationPermission((status) => {
       setPermissionState(status)
       if (status === 'granted') {
         refreshLocation()
+      } else if (status === 'denied') {
+        setCurrentLocation(null)
+        setLocationError('Location permission blocked. Allow Location in browser address bar and click Refresh.')
       }
     })
     const handleLocChange = () => refreshLocation()
+    const handleLiveGpsUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<GeoLocationData>).detail
+      if (detail && detail.source !== 'ip-fallback') {
+        setCurrentLocation(detail)
+        setLocationError(null)
+      }
+    }
     window.addEventListener('oklut-location-mode-changed', handleLocChange)
+    window.addEventListener('oklut-gps-refreshed', handleLiveGpsUpdate)
     return () => {
+      stopWatch()
       unwatch()
       window.removeEventListener('oklut-location-mode-changed', handleLocChange)
+      window.removeEventListener('oklut-gps-refreshed', handleLiveGpsUpdate)
     }
   }, [refreshLocation])
 
@@ -261,9 +268,11 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
             >
               <Navigation className={`h-3 w-3 ${locating ? 'animate-spin text-indigo-500' : currentLocation?.isOfficeLocation ? 'text-emerald-500' : 'text-amber-500'}`} />
               {locating
-                ? 'Acquiring GPS...'
+                ? 'Acquiring Live GPS...'
                 : currentLocation
-                ? `${currentLocation.isOfficeLocation ? '🏢 Office Premises' : '🏠 WFH'} (${currentLocation.city || 'Hyderabad'})`
+                ? `${currentLocation.isOfficeLocation ? '🏢 Office Premises' : '🏠 WFH'}${currentLocation.city ? ` (${currentLocation.city})` : ''}`
+                : locationError
+                ? 'Enable GPS'
                 : 'GPS Standby'}
             </Badge>
           </div>
@@ -491,11 +500,13 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
                       {currentLocation ? (
                         <span className={`font-bold ${currentLocation.isOfficeLocation ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
                           {currentLocation.isOfficeLocation
-                            ? `🏢 In Office Premises (${currentLocation.latitude.toFixed(4)}°N, ${currentLocation.longitude.toFixed(4)}°E)`
-                            : `🏠 WFH (${currentLocation.city || 'Outside Office Geofence'} · ${currentLocation.latitude.toFixed(4)}°N, ${currentLocation.longitude.toFixed(4)}°E)`}
+                            ? `🏢 In Office Premises (${Math.abs(currentLocation.latitude).toFixed(4)}°${currentLocation.latitude >= 0 ? 'N' : 'S'}, ${Math.abs(currentLocation.longitude).toFixed(4)}°${currentLocation.longitude >= 0 ? 'E' : 'W'})`
+                            : `🏠 WFH (${currentLocation.city || 'Outside Office Geofence'} · ${Math.abs(currentLocation.latitude).toFixed(4)}°${currentLocation.latitude >= 0 ? 'N' : 'S'}, ${Math.abs(currentLocation.longitude).toFixed(4)}°${currentLocation.longitude >= 0 ? 'E' : 'W'})`}
                         </span>
                       ) : locating ? (
-                        <span className="text-slate-400 italic">Detecting device GPS...</span>
+                        <span className="text-slate-400 italic">Detecting live device GPS...</span>
+                      ) : locationError ? (
+                        <span className="text-rose-600 dark:text-rose-400 font-medium">{locationError}</span>
                       ) : (
                         <span className="text-amber-500">Standby (click refresh to verify)</span>
                       )}

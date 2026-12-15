@@ -43,7 +43,10 @@ export function Topbar({ onMenuClick }: TopbarProps) {
       const loc = await getCurrentGeoLocation()
       setCurrentLoc(loc)
       setActiveSimMode(getSimulatedLocationMode())
-    } catch {}
+    } catch {
+      setCurrentLoc(null)
+      setActiveSimMode(getSimulatedLocationMode())
+    }
   }, [])
 
   useEffect(() => {

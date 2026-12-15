@@ -109,7 +109,7 @@ export function FaceIdVerificationModal({
   const fullName = `${employee.first_name} ${employee.last_name}`.trim() || 'Employee'
   const isCheckIn = action === 'check-in'
 
-  // Sync GPS location
+  // Sync GPS location and listen for live GPS refinements while modal is open
   useEffect(() => {
     if (currentLocation) {
       setModalLoc(currentLocation)
@@ -118,6 +118,13 @@ export function FaceIdVerificationModal({
         .then((loc) => setModalLoc(loc))
         .catch(() => {})
     }
+    if (!open) return
+    const handleLiveGps = (e: Event) => {
+      const detail = (e as CustomEvent<GeoLocationData>).detail
+      if (detail) setModalLoc(detail)
+    }
+    window.addEventListener('oklut-gps-refreshed', handleLiveGps)
+    return () => window.removeEventListener('oklut-gps-refreshed', handleLiveGps)
   }, [open, currentLocation])
 
   // Initialize Modal State whenever opened

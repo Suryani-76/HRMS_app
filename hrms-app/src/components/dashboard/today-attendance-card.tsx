@@ -225,8 +225,19 @@ export function TodayAttendanceCard({ employeeId, className }: TodayAttendanceCa
   const punchLocation = parseGpsFromNotes(record?.notes)
 
   const handleOpenLocationDialog = (loc: any) => {
+    const resolvedIsOffice =
+      typeof loc?.isOfficeLocation === 'boolean'
+        ? loc.isOfficeLocation
+        : Boolean(
+            loc?.workMode?.toLowerCase?.().includes('office') ||
+            loc?.mode?.toLowerCase?.().includes('office') ||
+            loc?.mode?.toLowerCase?.().includes('on-site')
+          )
     setDialogLocation({
       ...loc,
+      isOfficeLocation: resolvedIsOffice,
+      mode: loc?.mode || loc?.workMode || (resolvedIsOffice ? 'Office Premises' : 'WFH'),
+      workMode: loc?.workMode || loc?.mode || (resolvedIsOffice ? 'Office Premises' : 'WFH'),
       employeeName: employee ? `${employee.first_name} ${employee.last_name}` : 'Employee',
     })
     setLocationDialogOpen(true)

@@ -12,6 +12,7 @@ import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
 import {
   OFFICE_COORDINATES,
+  evaluateOfficeGeofence,
   getSimulatedLocationMode,
   setSimulatedLocationMode,
 } from '@/lib/geo-tracking'
@@ -26,6 +27,8 @@ export interface LocationDetailDialogProps {
     address?: string
     accuracy?: number
     mode?: string
+    workMode?: string
+    isOfficeLocation?: boolean
     distanceFromOfficeMeters?: number
     timestamp?: string
     employeeName?: string
@@ -55,7 +58,13 @@ export function LocationDetailDialog({
   const googleMapsUrl = `https://www.google.com/maps?q=${lat},${lng}`
   const openStreetMapUrl = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`
 
-  const isOffice = location.mode === 'Office Premises' || location.mode?.toLowerCase().includes('office') || location.mode?.toLowerCase().includes('on-site')
+  const modeLabel = (location.workMode || location.mode || '').toLowerCase()
+  const isOffice =
+    typeof location.isOfficeLocation === 'boolean'
+      ? location.isOfficeLocation
+      : modeLabel
+      ? modeLabel.includes('office') || modeLabel.includes('on-site')
+      : evaluateOfficeGeofence(lat, lng, location.accuracy).isOffice
   const coordinatesStr = `${lat.toFixed(6)}, ${lng.toFixed(6)}`
 
   const handleCopy = () => {
